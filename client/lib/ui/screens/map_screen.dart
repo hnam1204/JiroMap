@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import '../../core/constants/app_constants.dart';
+import '../../core/utils/toast_service.dart';
 import '../../models/connection_config.dart';
 import '../../models/telemetry_data.dart';
 import '../../services/location_service.dart';
@@ -167,18 +168,17 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   void _openChat() {
-    showModalBottomSheet(
+    showDialog(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      barrierColor: const Color(0x66000000),
       builder: (_) => ChatSheet(
         friendName: _config.friendId,
         onSendMessage: (text) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Đã gửi tin: "$text"')),
-          );
+          ToastService.show(context, message: 'Đã gửi: "$text"', icon: Icons.send_rounded);
         },
-        onSendReaction: (emoji) {},
+        onSendReaction: (emoji) {
+          ToastService.show(context, message: 'Đã thả $emoji', icon: Icons.celebration_rounded);
+        },
       ),
     );
   }
@@ -237,24 +237,22 @@ class _MapScreenState extends State<MapScreen> {
             isOnline: _isConnected,
             onOpenSettings: _openSettings,
             onOpenNotifications: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Không có thông báo mới.')),
-              );
+              ToastService.show(context, message: 'Không có thông báo mới.', icon: Icons.notifications_none_rounded);
             },
           ),
 
           // 3. HUD Đồng hồ Tốc độ của tôi (km/h) góc trái
           Positioned(
-            left: 16,
-            bottom: 100,
+            left: 20,
+            bottom: 110,
             child: SpeedometerHud(speedKmh: _mySpeed),
           ),
 
           // 4. Thẻ thông tin bạn bè góc phải khi bạn bè online
           if (_friendData != null)
             Positioned(
-              right: 16,
-              bottom: 100,
+              right: 20,
+              bottom: 110,
               child: FriendStatusCard(
                 data: _friendData!,
                 onTap: _focusFriend,
@@ -264,21 +262,18 @@ class _MapScreenState extends State<MapScreen> {
           // 5. Thanh Bottom Dock hiện đại (Tìm kiếm, Scratch map, Chat, Địa điểm, Định vị)
           BottomDock(
             onSearch: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Tính năng tìm kiếm địa điểm')),
-              );
+              ToastService.show(context, message: 'Tính năng tìm kiếm địa điểm', icon: Icons.search_rounded);
             },
             onScratchMap: () {
               showDialog(
                 context: context,
+                barrierColor: const Color(0x66000000),
                 builder: (_) => const ScratchMapDialog(),
               );
             },
             onChat: _openChat,
             onPlaces: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Đang ở khu vực: X. Đức Hòa')),
-              );
+              ToastService.show(context, message: 'Đang ở khu vực: X. Đức Hòa', icon: Icons.location_on_rounded);
             },
             onRecenter: () async {
               if (_myCurrentPosition != null) {
