@@ -175,8 +175,8 @@ export default {
     let map = new maplibregl.Map({
       container: 'admin-map',
       style: 'https://tiles.openfreemap.org/styles/positron',
-      center: [106.700806, 10.776889],
-      zoom: 12
+      center: [106.4716, 10.8872],
+      zoom: 14
     });
 
     let markers = {};
