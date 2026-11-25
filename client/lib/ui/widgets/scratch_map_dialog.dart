@@ -10,17 +10,17 @@ class ScratchMapDialog extends StatelessWidget {
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 20),
       child: Container(
-        constraints: const BoxConstraints(maxWidth: 420),
-        padding: const EdgeInsets.all(24),
+        constraints: const BoxConstraints(maxWidth: 400),
+        padding: const EdgeInsets.all(22),
         decoration: BoxDecoration(
-          color: const Color(0xFAFFFFFF),
-          borderRadius: BorderRadius.circular(32),
-          border: Border.all(color: const Color(0x4DFFFFFF), width: 2),
+          color: AppColors.surfaceLight,
+          borderRadius: BorderRadius.circular(28),
+          border: Border.all(color: AppColors.borderLight, width: 1),
           boxShadow: const [
             BoxShadow(
-              color: Color(0x33000000),
-              blurRadius: 28,
-              offset: Offset(0, 10),
+              color: AppColors.shadowColor,
+              blurRadius: 24,
+              offset: Offset(0, 8),
             )
           ],
         ),
@@ -28,51 +28,40 @@ class ScratchMapDialog extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Icon huy hiệu 3D
+            // Icon radar tối giản thanh lịch
             Center(
               child: Container(
-                width: 68,
-                height: 68,
+                width: 52,
+                height: 52,
                 decoration: const BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: LinearGradient(
-                    colors: [Color(0xFFFDE68A), Color(0xFFF59E0B)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  boxShadow: [
-                    BoxShadow(color: Color(0x4DF59E0B), blurRadius: 16, offset: Offset(0, 6)),
-                  ],
+                  color: Color(0xFFF1F5F9),
                 ),
-                child: const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 34),
+                child: const Icon(Icons.radar_rounded, color: AppColors.primary, size: 26),
               ),
+            ),
+            const SizedBox(height: 14),
+
+            const Text(
+              'Bản đồ Khám phá',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textDark),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Tự động ghi lại các cung đường bạn đã đi qua.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, color: AppColors.textMuted),
             ),
             const SizedBox(height: 18),
 
-            const Text(
-              'Scratch Map',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: AppColors.textDark),
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'Bản đồ sương mù (Fog of War)\nBạn lái xe tới đâu, bản đồ khu vực đó sẽ sáng lên.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: AppColors.textMuted, height: 1.4),
-            ),
-            const SizedBox(height: 20),
-
-            // Card tiến độ mạ vàng
+            // Thẻ tiến độ tối giản
             Container(
-              padding: const EdgeInsets.all(18),
+              padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFFFFFBEB), Color(0xFFFEF3C7)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: const Color(0xFFFDE68A)),
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -80,40 +69,38 @@ class ScratchMapDialog extends StatelessWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: const [
-                      Text('TIẾN ĐỘ KHÁM PHÁ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF92400E))),
-                      Text('14.8%', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: Color(0xFF78350F))),
+                      Text('TIẾN ĐỘ KHU VỰC', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.textMuted)),
+                      Text('14.8%', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.primary)),
                     ],
                   ),
                   const SizedBox(height: 8),
-                  // Thanh progress bar
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: LinearProgressIndicator(
+                    borderRadius: BorderRadius.circular(6),
+                    child: const LinearProgressIndicator(
                       value: 0.148,
-                      minHeight: 8,
-                      backgroundColor: const Color(0xFFFDE68A),
-                      valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFD97706)),
+                      minHeight: 6,
+                      backgroundColor: Color(0xFFE2E8F0),
+                      valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  const Text('TP. Hồ Chí Minh', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF92400E))),
+                  const SizedBox(height: 6),
+                  const Text('TP. Hồ Chí Minh & Long An', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textDark)),
                 ],
               ),
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 18),
 
-            // Nút bấm chính
+            // Nút đóng
             ElevatedButton(
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
                 foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-                elevation: 4,
-                shadowColor: const Color(0x4D2563EB),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                elevation: 0,
               ),
               onPressed: () => Navigator.pop(context),
-              child: const Text('Tiếp tục khám phá', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+              child: const Text('Đóng', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
             ),
           ],
         ),

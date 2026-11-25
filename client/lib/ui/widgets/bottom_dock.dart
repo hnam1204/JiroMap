@@ -25,109 +25,58 @@ class BottomDock extends StatelessWidget {
       bottom: 24,
       child: Center(
         child: Container(
-          constraints: const BoxConstraints(maxWidth: 440),
-          margin: const EdgeInsets.symmetric(horizontal: 16),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          constraints: const BoxConstraints(maxWidth: 400),
+          margin: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           decoration: BoxDecoration(
-            color: const Color(0xF2FFFFFF), // Kính mờ siêu sang
-            borderRadius: BorderRadius.circular(36),
-            border: Border.all(color: const Color(0x4DFFFFFF), width: 1.5),
+            color: AppColors.surfaceLight,
+            borderRadius: BorderRadius.circular(32),
+            border: Border.all(color: AppColors.borderLight, width: 1),
             boxShadow: const [
               BoxShadow(
-                color: Color(0x24000000),
-                blurRadius: 24,
+                color: AppColors.shadowColor,
+                blurRadius: 20,
                 spreadRadius: 2,
                 offset: Offset(0, 8),
               )
             ],
           ),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            crossAxisAlignment: CrossAxisAlignment.center,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              // 1. Nút Tìm kiếm
-              _buildIconButton(
+              // 1. Tìm kiếm
+              _buildDockItem(
                 icon: Icons.search_rounded,
-                tooltip: 'Tìm kiếm',
+                label: 'Tìm kiếm',
                 onTap: onSearch,
               ),
 
-              // 2. Nút Scratch Map
-              _buildFeatureButton(
-                label: 'Cào map',
-                badge: Container(
-                  width: 44,
-                  height: 44,
-                  decoration: const BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: LinearGradient(
-                      colors: [Color(0xFFFDE68A), Color(0xFFF59E0B)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    boxShadow: [
-                      BoxShadow(color: Color(0x33F59E0B), blurRadius: 8, offset: Offset(0, 3)),
-                    ],
-                  ),
-                  child: const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 22),
-                ),
+              // 2. Khám phá (Radar)
+              _buildDockItem(
+                icon: Icons.radar_rounded,
+                label: 'Khám phá',
                 onTap: onScratchMap,
               ),
 
-              // 3. Nút Trò chuyện (Tâm điểm nổi khối 3D)
-              _buildFeatureButton(
-                label: 'Trò chuyện',
-                badge: Container(
-                  width: 54,
-                  height: 54,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF60A5FA), Color(0xFF2563EB)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    boxShadow: const [
-                      BoxShadow(color: Color(0x4D2563EB), blurRadius: 12, offset: Offset(0, 4)),
-                    ],
-                    border: Border.all(color: Colors.white, width: 3),
-                  ),
-                  child: const Center(
-                    child: Icon(Icons.chat_bubble_rounded, color: Colors.white, size: 26),
-                  ),
-                ),
+              // 3. Tin nhắn (Nút trung tâm tối giản thanh lịch)
+              _buildCenterAction(
+                icon: Icons.maps_ugc_rounded,
+                label: 'Tin nhắn',
                 onTap: onChat,
               ),
 
-              // 4. Nút Địa điểm (+6 Places)
-              _buildFeatureButton(
+              // 4. Địa điểm
+              _buildDockItem(
+                icon: Icons.location_on_outlined,
                 label: 'Địa điểm',
-                badge: Container(
-                  width: 44,
-                  height: 44,
-                  decoration: const BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: LinearGradient(
-                      colors: [Color(0xFFA78BFA), Color(0xFF7C3AED)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    boxShadow: [
-                      BoxShadow(color: Color(0x337C3AED), blurRadius: 8, offset: Offset(0, 3)),
-                    ],
-                  ),
-                  child: const Center(
-                    child: Text('+6', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14)),
-                  ),
-                ),
                 onTap: onPlaces,
               ),
 
-              // 5. Nút Định vị
-              _buildIconButton(
+              // 5. Định vị GPS
+              _buildDockItem(
                 icon: Icons.my_location_rounded,
-                tooltip: 'Vị trí của tôi',
-                color: AppColors.primary,
+                label: 'Định vị',
+                accentColor: AppColors.accentBlue,
                 onTap: onRecenter,
               ),
             ],
@@ -137,46 +86,69 @@ class BottomDock extends StatelessWidget {
     );
   }
 
-  Widget _buildIconButton({
+  Widget _buildDockItem({
     required IconData icon,
-    required String tooltip,
-    Color color = const Color(0xFF4B5563),
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        width: 42,
-        height: 42,
-        decoration: BoxDecoration(
-          color: const Color(0xFFF3F4F6),
-          shape: BoxShape.circle,
-          border: Border.all(color: const Color(0xFFE5E7EB), width: 1),
-        ),
-        child: Icon(icon, color: color, size: 20),
-      ),
-    );
-  }
-
-  Widget _buildFeatureButton({
     required String label,
-    required Widget badge,
+    Color? accentColor,
     required VoidCallback onTap,
   }) {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 22, color: accentColor ?? AppColors.textDark),
+            const SizedBox(height: 3),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+                color: accentColor ?? AppColors.textMuted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCenterAction({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(22),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          badge,
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: AppColors.primary,
+              shape: BoxShape.circle,
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x330F172A),
+                  blurRadius: 10,
+                  offset: Offset(0, 4),
+                )
+              ],
+            ),
+            child: Icon(icon, color: Colors.white, size: 20),
+          ),
           const SizedBox(height: 3),
           Text(
             label,
             style: const TextStyle(
               fontSize: 10,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               color: AppColors.textDark,
             ),
           ),

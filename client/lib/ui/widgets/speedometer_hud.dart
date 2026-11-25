@@ -11,16 +11,16 @@ class SpeedometerHud extends StatelessWidget {
     final isDriving = speedKmh >= 15.0;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: const Color(0xF0111827), // Kính mờ siêu tối cao cấp
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: const Color(0x26FFFFFF), width: 1.5),
+        color: AppColors.surfaceDark,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.borderDark, width: 1),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x4D000000),
-            blurRadius: 16,
-            offset: Offset(0, 6),
+            color: Color(0x33000000),
+            blurRadius: 14,
+            offset: Offset(0, 5),
           )
         ],
       ),
@@ -32,21 +32,21 @@ class SpeedometerHud extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 7,
-                height: 7,
+                width: 6,
+                height: 6,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: isDriving ? AppColors.speedHighlight : Colors.white38,
+                  color: isDriving ? AppColors.iceBlue : Colors.white30,
                 ),
               ),
               const SizedBox(width: 5),
               Text(
-                isDriving ? 'ĐANG LÁI XE' : 'ĐỨNG YÊN',
+                isDriving ? 'LÁI XE' : 'ĐỨNG YÊN',
                 style: TextStyle(
-                  color: isDriving ? AppColors.speedHighlight : Colors.white54,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 0.8,
+                  color: isDriving ? AppColors.iceBlue : Colors.white54,
+                  fontSize: 9,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.6,
                 ),
               ),
             ],
@@ -60,18 +60,17 @@ class SpeedometerHud extends StatelessWidget {
                 '${speedKmh.toInt()}',
                 style: const TextStyle(
                   color: AppColors.textWhite,
-                  fontSize: 32,
+                  fontSize: 26,
                   fontWeight: FontWeight.w900,
-                  letterSpacing: -1,
                 ),
               ),
               const SizedBox(width: 4),
               const Text(
                 'km/h',
                 style: TextStyle(
-                  color: AppColors.speedAccent,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
+                  color: AppColors.iceBlue,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ],

@@ -19,14 +19,14 @@ void main() {
       expect(find.text('km/h'), findsOneWidget);
     });
 
-    testWidgets('SpeedometerHud hiển thị ĐANG LÁI XE khi tốc độ >= 15 km/h', (WidgetTester tester) async {
+    testWidgets('SpeedometerHud hiển thị LÁI XE khi tốc độ >= 15 km/h', (WidgetTester tester) async {
       await tester.pumpWidget(
         const MaterialApp(
           home: Scaffold(body: SpeedometerHud(speedKmh: 42.0)),
         ),
       );
 
-      expect(find.text('ĐANG LÁI XE'), findsOneWidget);
+      expect(find.text('LÁI XE'), findsOneWidget);
       expect(find.text('42'), findsOneWidget);
       expect(find.text('km/h'), findsOneWidget);
     });
@@ -66,7 +66,7 @@ void main() {
       );
 
       expect(find.text('huy_hoang'), findsOneWidget);
-      expect(find.text('⚡ 38 km/h'), findsOneWidget);
+      expect(find.text('38 km/h'), findsOneWidget);
     });
   });
 }

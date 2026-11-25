@@ -22,85 +22,72 @@ class TopHeaderBar extends StatelessWidget {
     return SafeArea(
       child: Center(
         child: Container(
-          constraints: const BoxConstraints(maxWidth: 600), // Chống kéo giãn trên màn hình máy tính
+          constraints: const BoxConstraints(maxWidth: 560),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Dòng trên: Logo BUMP 3D và Avatar
+              // Hàng 1: Brand Logo tối giản & Avatar Profile
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  // Logo BUMP 3D
+                  // Logo JIROMAP phong cách Minimalist Titanium
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(22),
+                      color: AppColors.primary,
+                      borderRadius: BorderRadius.circular(18),
                       boxShadow: const [
                         BoxShadow(
-                          color: Color(0x4D2563EB),
-                          blurRadius: 12,
-                          offset: Offset(0, 4),
+                          color: Color(0x260F172A),
+                          blurRadius: 10,
+                          offset: Offset(0, 3),
                         )
                       ],
-                      border: Border.all(color: const Color(0x4DFFFFFF), width: 1.5),
                     ),
                     child: const Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.near_me_rounded, color: Colors.white, size: 16),
+                        Icon(Icons.near_me_outlined, color: Colors.white, size: 15),
                         SizedBox(width: 6),
                         Text(
-                          'BUMP',
+                          'JIROMAP',
                           style: TextStyle(
                             color: Colors.white,
-                            fontWeight: FontWeight.w900,
-                            fontSize: 14,
-                            letterSpacing: 1.5,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13,
+                            letterSpacing: 1.2,
                           ),
                         ),
                       ],
                     ),
                   ),
 
-                  // Avatar Profile với viền phát sáng
+                  // Avatar Profile tối giản với viền mỏng
                   InkWell(
                     onTap: onOpenSettings,
-                    borderRadius: BorderRadius.circular(25),
+                    borderRadius: BorderRadius.circular(20),
                     child: Stack(
                       clipBehavior: Clip.none,
                       children: [
                         Container(
-                          width: 44,
-                          height: 44,
+                          width: 40,
+                          height: 40,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFF60A5FA), Color(0xFF1D4ED8)],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
+                            color: const Color(0xFF1E293B),
+                            border: Border.all(color: Colors.white, width: 2),
                             boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x332563EB),
-                                blurRadius: 10,
-                                offset: Offset(0, 3),
-                              )
+                              BoxShadow(color: AppColors.shadowColor, blurRadius: 8, offset: Offset(0, 2)),
                             ],
-                            border: Border.all(color: Colors.white, width: 2.5),
                           ),
                           child: Center(
                             child: Text(
                               avatarLetters,
                               style: const TextStyle(
                                 color: Colors.white,
-                                fontWeight: FontWeight.w900,
-                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
                               ),
                             ),
                           ),
@@ -109,8 +96,8 @@ class TopHeaderBar extends StatelessWidget {
                           top: 0,
                           right: 0,
                           child: Container(
-                            width: 13,
-                            height: 13,
+                            width: 11,
+                            height: 11,
                             decoration: BoxDecoration(
                               color: isOnline ? AppColors.online : AppColors.offline,
                               shape: BoxShape.circle,
@@ -126,35 +113,31 @@ class TopHeaderBar extends StatelessWidget {
 
               const SizedBox(height: 8),
 
-              // Dòng dưới: Pill "Lượt xem hôm nay" + Nút chuông thông báo
+              // Hàng 2: Trạng thái mã hóa & Chuông thông báo tối giản
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     decoration: BoxDecoration(
-                      color: const Color(0xF2FFFFFF),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: const Color(0x4DFFFFFF), width: 1),
+                      color: AppColors.surfaceLight,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: AppColors.borderLight, width: 1),
                       boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x14000000),
-                          blurRadius: 10,
-                          offset: Offset(0, 3),
-                        )
+                        BoxShadow(color: AppColors.shadowColor, blurRadius: 8, offset: Offset(0, 2)),
                       ],
                     ),
                     child: const Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.lock_rounded, size: 14, color: AppColors.textMuted),
-                        SizedBox(width: 6),
+                        Icon(Icons.shield_outlined, size: 13, color: AppColors.online),
+                        SizedBox(width: 5),
                         Text(
-                          'Lượt xem hôm nay',
+                          'Định vị bảo mật • Đang bật',
                           style: TextStyle(
                             color: AppColors.textDark,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ],
@@ -163,23 +146,19 @@ class TopHeaderBar extends StatelessWidget {
 
                   InkWell(
                     onTap: onOpenNotifications,
-                    borderRadius: BorderRadius.circular(20),
+                    borderRadius: BorderRadius.circular(18),
                     child: Container(
-                      width: 38,
-                      height: 38,
+                      width: 36,
+                      height: 36,
                       decoration: BoxDecoration(
-                        color: const Color(0xF2FFFFFF),
+                        color: AppColors.surfaceLight,
                         shape: BoxShape.circle,
-                        border: Border.all(color: const Color(0x4DFFFFFF), width: 1),
+                        border: Border.all(color: AppColors.borderLight, width: 1),
                         boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x14000000),
-                            blurRadius: 10,
-                            offset: Offset(0, 3),
-                          )
+                          BoxShadow(color: AppColors.shadowColor, blurRadius: 8, offset: Offset(0, 2)),
                         ],
                       ),
-                      child: const Icon(Icons.notifications_rounded, size: 20, color: AppColors.primary),
+                      child: const Icon(Icons.notifications_outlined, size: 18, color: AppColors.textDark),
                     ),
                   ),
                 ],

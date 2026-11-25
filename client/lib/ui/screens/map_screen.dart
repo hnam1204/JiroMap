@@ -200,8 +200,8 @@ class _MapScreenState extends State<MapScreen> {
         onSendMessage: (text) {
           ToastService.show(context, message: 'Đã gửi: "$text"', icon: Icons.send_rounded);
         },
-        onSendReaction: (emoji) {
-          ToastService.show(context, message: 'Đã thả $emoji', icon: Icons.celebration_rounded);
+        onSendQuickAction: (action) {
+          ToastService.show(context, message: 'Đã gửi: "$action"', icon: Icons.near_me_outlined);
         },
       ),
     );
