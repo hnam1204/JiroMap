@@ -20,9 +20,11 @@ class TopHeaderBar extends StatelessWidget {
     final avatarText = userId.length >= 2 ? userId.substring(0, 2).toUpperCase() : 'ME';
 
     return SafeArea(
+      bottom: false,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: Center(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: Align(
+          alignment: Alignment.topCenter,
           child: Container(
             constraints: const BoxConstraints(maxWidth: 540),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),

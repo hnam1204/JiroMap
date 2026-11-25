@@ -226,11 +226,16 @@ class _MapScreenState extends State<MapScreen> {
               }
             },
           ),
-          TopHeaderBar(
-            userId: _config.myId,
-            isOnline: _isConnected,
-            onOpenSettings: _openSettings,
-            onOpenNotifications: () => ToastService.show(context, message: 'Hệ thống radar bảo mật hoạt động', icon: Icons.shield_outlined),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: TopHeaderBar(
+              userId: _config.myId,
+              isOnline: _isConnected,
+              onOpenSettings: _openSettings,
+              onOpenNotifications: () => ToastService.show(context, message: 'Hệ thống radar bảo mật hoạt động', icon: Icons.shield_outlined),
+            ),
           ),
           Positioned(
             right: 16,
