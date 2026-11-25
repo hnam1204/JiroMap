@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import '../../core/constants/app_constants.dart';
 import '../../models/connection_config.dart';
@@ -33,6 +34,9 @@ class _MapScreenState extends State<MapScreen> {
   MapLibreMapController? _mapController;
   bool _isConnected = false;
   double _mySpeed = 0.0;
+  Position? _myCurrentPosition;
+  Circle? _myPuckCircle;
+  Circle? _myPuckHalo;
   TelemetryData? _friendData;
   Circle? _friendCircle;
   Symbol? _friendSymbol;
@@ -53,9 +57,28 @@ class _MapScreenState extends State<MapScreen> {
   Future<void> _startServices() async {
     final granted = await _locationService.checkAndRequestPermission();
     if (granted) {
+      // 1. Lấy ngay vị trí hiện tại tức thì và lia camera tới
+      final initialPos = await _locationService.getCurrentLocation();
+      if (initialPos != null && mounted) {
+        setState(() => _myCurrentPosition = initialPos);
+        _updateMyPositionPuck(initialPos);
+        _mapController?.animateCamera(
+          CameraUpdate.newLatLngZoom(
+            LatLng(initialPos.latitude, initialPos.longitude),
+            15.5,
+          ),
+        );
+      }
+
+      // 2. Theo dõi stream GPS liên tục
       _locationService.startTracking(
         onUpdate: (speed, pos) {
-          setState(() => _mySpeed = speed);
+          setState(() {
+            _mySpeed = speed;
+            _myCurrentPosition = pos;
+          });
+          _updateMyPositionPuck(pos);
+
           final telemetry = TelemetryData(
             userId: _config.myId,
             lat: pos.latitude,
@@ -69,6 +92,32 @@ class _MapScreenState extends State<MapScreen> {
       );
     }
     _connectSocket();
+  }
+
+  Future<void> _updateMyPositionPuck(Position pos) async {
+    if (_mapController == null) return;
+    final latLng = LatLng(pos.latitude, pos.longitude);
+
+    if (_myPuckHalo != null) await _mapController!.removeCircle(_myPuckHalo!);
+    if (_myPuckCircle != null) await _mapController!.removeCircle(_myPuckCircle!);
+
+    // Quầng sáng phát xung màu xanh bao quanh chấm vị trí của tôi
+    _myPuckHalo = await _mapController!.addCircle(CircleOptions(
+      geometry: latLng,
+      circleColor: '#3B82F6',
+      circleOpacity: 0.25,
+      circleRadius: 18.0,
+      circleStrokeWidth: 0,
+    ));
+
+    // Chấm xanh định vị chính tâm viền trắng
+    _myPuckCircle = await _mapController!.addCircle(CircleOptions(
+      geometry: latLng,
+      circleColor: '#2563EB',
+      circleRadius: 8.5,
+      circleStrokeWidth: 3.0,
+      circleStrokeColor: '#FFFFFF',
+    ));
   }
 
   void _connectSocket() {
@@ -166,7 +215,20 @@ class _MapScreenState extends State<MapScreen> {
             myLocationEnabled: true,
             myLocationTrackingMode: MyLocationTrackingMode.tracking,
             myLocationRenderMode: MyLocationRenderMode.compass,
-            onMapCreated: (c) => _mapController = c,
+            onMapCreated: (c) {
+              _mapController = c;
+            },
+            onStyleLoadedCallback: () {
+              if (_myCurrentPosition != null) {
+                _updateMyPositionPuck(_myCurrentPosition!);
+                _mapController?.animateCamera(
+                  CameraUpdate.newLatLngZoom(
+                    LatLng(_myCurrentPosition!.latitude, _myCurrentPosition!.longitude),
+                    15.5,
+                  ),
+                );
+              }
+            },
           ),
 
           // 2. Header Bar chuẩn thương mại BUMP (Logo, Pill lượt xem, Avatar, Chuông)
@@ -218,15 +280,27 @@ class _MapScreenState extends State<MapScreen> {
                 const SnackBar(content: Text('Đang ở khu vực: X. Đức Hòa')),
               );
             },
-            onRecenter: () {
-              _mapController?.animateCamera(
-                CameraUpdate.newCameraPosition(
-                  const CameraPosition(
-                    target: LatLng(AppConstants.defaultLat, AppConstants.defaultLng),
-                    zoom: 15.0,
+            onRecenter: () async {
+              if (_myCurrentPosition != null) {
+                _mapController?.animateCamera(
+                  CameraUpdate.newLatLngZoom(
+                    LatLng(_myCurrentPosition!.latitude, _myCurrentPosition!.longitude),
+                    16.0,
                   ),
-                ),
-              );
+                );
+              } else {
+                final freshPos = await _locationService.getCurrentLocation();
+                if (freshPos != null) {
+                  setState(() => _myCurrentPosition = freshPos);
+                  _updateMyPositionPuck(freshPos);
+                  _mapController?.animateCamera(
+                    CameraUpdate.newLatLngZoom(
+                      LatLng(freshPos.latitude, freshPos.longitude),
+                      16.0,
+                    ),
+                  );
+                }
+              }
             },
           ),
         ],

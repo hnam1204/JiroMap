@@ -21,6 +21,21 @@ class LocationService {
     return permission != LocationPermission.deniedForever;
   }
 
+  Future<Position?> getCurrentLocation() async {
+    try {
+      final granted = await checkAndRequestPermission();
+      if (!granted) return null;
+      return await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.best,
+          timeLimit: Duration(seconds: 10),
+        ),
+      );
+    } catch (_) {
+      return await Geolocator.getLastKnownPosition();
+    }
+  }
+
   void startTracking({
     required Function(double speedKmh, Position pos) onUpdate,
   }) {
