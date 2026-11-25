@@ -1,8 +1,13 @@
 class AppConstants {
-  // Tile server miễn phí vĩnh viễn (OpenFreeMap Positron - Style Bump)
-  static const String mapStylePositron = 'https://tiles.openfreemap.org/styles/positron';
+  // Tile server miễn phí vĩnh viễn (OpenFreeMap 0đ không giới hạn lượt tải)
+  static const String mapStyleLiberty = 'https://tiles.openfreemap.org/styles/liberty'; // Chi tiết đường phố, ngõ hẻm, khối nhà như Google Maps
+  static const String mapStyleBright = 'https://tiles.openfreemap.org/styles/bright';   // Tương phản cao, tên đường rực rỡ
+  static const String mapStylePositron = 'https://tiles.openfreemap.org/styles/positron'; // Tối giản phẳng
 
-  // Tọa độ mặc định (Đức Hòa - khu vực thực tế của bạn) & Zoom chi tiết 16.8x
+  // Mặc định: Liberty (Đầy đủ chi tiết đường phố hiện đại)
+  static const String defaultMapStyle = mapStyleLiberty;
+
+  // Tọa độ mặc định (Đức Hòa - khu vực thực tế) & Zoom chi tiết 16.8x
   static const double defaultLat = 10.8872;
   static const double defaultLng = 106.4716;
   static const double defaultZoom = 16.8;

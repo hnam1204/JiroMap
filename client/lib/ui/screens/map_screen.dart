@@ -41,6 +41,7 @@ class _MapScreenState extends State<MapScreen> {
   bool _isLocating = true;
   bool _hasCenteredOnUser = false;
   LatLng? _userInitialLatLng;
+  String _currentStyle = AppConstants.defaultMapStyle;
 
   double _mySpeed = 0.0;
   Position? _myCurrentPosition;
@@ -91,9 +92,7 @@ class _MapScreenState extends State<MapScreen> {
           _markerService.updateMyPuck(_mapController!, target);
           if (!_hasCenteredOnUser) {
             _hasCenteredOnUser = true;
-            _mapController!.animateCamera(
-              CameraUpdate.newLatLngZoom(target, AppConstants.defaultZoom),
-            );
+            _mapController!.animateCamera(CameraUpdate.newLatLngZoom(target, AppConstants.defaultZoom));
           }
         }
 
@@ -127,9 +126,7 @@ class _MapScreenState extends State<MapScreen> {
   void _recenterOnUser() async {
     if (_myCurrentPosition != null && _mapController != null) {
       final target = LatLng(_myCurrentPosition!.latitude, _myCurrentPosition!.longitude);
-      _mapController!.animateCamera(
-        CameraUpdate.newLatLngZoom(target, AppConstants.defaultZoom),
-      );
+      _mapController!.animateCamera(CameraUpdate.newLatLngZoom(target, AppConstants.defaultZoom));
       ToastService.show(context, message: 'Đã định vị vị trí của bạn', icon: Icons.my_location_rounded);
     } else {
       final pos = await _locationService.getCurrentLocation();
@@ -143,6 +140,21 @@ class _MapScreenState extends State<MapScreen> {
         }
       }
     }
+  }
+
+  void _toggleMapStyle() {
+    setState(() {
+      if (_currentStyle == AppConstants.mapStyleLiberty) {
+        _currentStyle = AppConstants.mapStyleBright;
+        ToastService.show(context, message: 'Bản đồ: Rực rỡ tương phản cao', icon: Icons.wb_sunny_outlined);
+      } else if (_currentStyle == AppConstants.mapStyleBright) {
+        _currentStyle = AppConstants.mapStylePositron;
+        ToastService.show(context, message: 'Bản đồ: Tối giản phẳng', icon: Icons.filter_b_and_w_rounded);
+      } else {
+        _currentStyle = AppConstants.mapStyleLiberty;
+        ToastService.show(context, message: 'Bản đồ: Chi tiết đường phố (Google Style)', icon: Icons.map_outlined);
+      }
+    });
   }
 
   void _openChat() {
@@ -183,16 +195,9 @@ class _MapScreenState extends State<MapScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: const [
-              SizedBox(
-                width: 26,
-                height: 26,
-                child: CircularProgressIndicator(strokeWidth: 2.5, valueColor: AlwaysStoppedAnimation<Color>(Colors.white)),
-              ),
+              SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.5, valueColor: AlwaysStoppedAnimation<Color>(Colors.white))),
               SizedBox(height: 16),
-              Text(
-                'ĐANG ĐỊNH VỊ VỊ TRÍ CỦA BẠN...',
-                style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1.2),
-              ),
+              Text('ĐANG ĐỊNH VỊ VỊ TRÍ CỦA BẠN...', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1.2)),
             ],
           ),
         ),
@@ -208,11 +213,9 @@ class _MapScreenState extends State<MapScreen> {
       body: Stack(
         children: [
           MapLibreMap(
-            styleString: AppConstants.mapStylePositron,
-            initialCameraPosition: CameraPosition(
-              target: targetCenter,
-              zoom: AppConstants.defaultZoom,
-            ),
+            key: ValueKey(_currentStyle),
+            styleString: _currentStyle,
+            initialCameraPosition: CameraPosition(target: targetCenter, zoom: AppConstants.defaultZoom),
             myLocationEnabled: true,
             myLocationTrackingMode: MyLocationTrackingMode.tracking,
             myLocationRenderMode: MyLocationRenderMode.compass,
@@ -239,18 +242,15 @@ class _MapScreenState extends State<MapScreen> {
           ),
           Positioned(
             right: 16,
-            top: 86,
+            top: 76,
             child: MapControls(
               onZoomIn: () => _mapController?.animateCamera(CameraUpdate.zoomIn()),
               onZoomOut: () => _mapController?.animateCamera(CameraUpdate.zoomOut()),
+              onToggleStyle: _toggleMapStyle,
               onResetBearing: () => _mapController?.animateCamera(CameraUpdate.bearingTo(0)),
             ),
           ),
-          Positioned(
-            left: 20,
-            bottom: 104,
-            child: SpeedometerHud(speedKmh: _mySpeed),
-          ),
+          Positioned(left: 20, bottom: 104, child: SpeedometerHud(speedKmh: _mySpeed)),
           if (_friendData != null)
             Positioned(
               right: 20,

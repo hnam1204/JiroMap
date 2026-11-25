@@ -174,7 +174,7 @@ export default {
   <script>
     let map = new maplibregl.Map({
       container: 'admin-map',
-      style: 'https://tiles.openfreemap.org/styles/positron',
+      style: 'https://tiles.openfreemap.org/styles/liberty',
       center: [106.4716, 10.8872],
       zoom: 14
     });
