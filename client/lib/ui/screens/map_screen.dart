@@ -62,20 +62,27 @@ class _MapScreenState extends State<MapScreen> {
 
   Future<void> _bootstrapLocationAndApp() async {
     final granted = await _locationService.checkAndRequestPermission();
+    try {
+      final pos = await _locationService.getCurrentLocation();
+      if (pos != null) {
+        _userInitialLatLng = LatLng(pos.latitude, pos.longitude);
+        _myCurrentPosition = pos;
+      }
+    } catch (_) {}
+
     if (granted) {
-      try {
-        final pos = await _locationService.getCurrentLocation();
-        if (pos != null) {
-          _userInitialLatLng = LatLng(pos.latitude, pos.longitude);
-          _myCurrentPosition = pos;
-        }
-      } catch (_) {}
       _startTrackingStream();
     }
 
     if (mounted) {
       setState(() => _isLocating = false);
       _connectSocket();
+      if (_myCurrentPosition != null && _mapController != null) {
+        final target = LatLng(_myCurrentPosition!.latitude, _myCurrentPosition!.longitude);
+        _markerService.updateMyPuck(_mapController!, target);
+        _mapController!.animateCamera(CameraUpdate.newLatLngZoom(target, AppConstants.defaultZoom));
+        _hasCenteredOnUser = true;
+      }
     }
   }
 

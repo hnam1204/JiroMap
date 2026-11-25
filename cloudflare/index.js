@@ -70,6 +70,23 @@ export default {
     // ========================================================
     // 2. REST API ROUTE: Trả dữ liệu JSON cho Admin / App
     // ========================================================
+    if (url.pathname === '/api/geo' || url.pathname === '/api/ip-geo') {
+      const clientIp = request.headers.get('cf-connecting-ip') || '127.0.0.1';
+      const lat = parseFloat(request.cf?.latitude) || 10.823;
+      const lng = parseFloat(request.cf?.longitude) || 106.63;
+      return new Response(JSON.stringify({
+        status: 'success',
+        ip: clientIp,
+        latitude: lat,
+        longitude: lng,
+        city: request.cf?.city || 'Hồ Chí Minh',
+        region: request.cf?.region || 'SG',
+        country: request.cf?.country || 'VN',
+      }), {
+        headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
+      });
+    }
+
     if (url.pathname === '/api/status') {
       return new Response(JSON.stringify({
         status: 'online',

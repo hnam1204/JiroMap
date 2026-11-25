@@ -1,0 +1,25 @@
+{
+  "version": 8,
+  "name": "Google Maps Roadmap",
+  "sources": {
+    "google-roadmap": {
+      "type": "raster",
+      "tiles": [
+        "https://mt0.google.com/vt/lyrs=m&hl=vi&x={x}&y={y}&z={z}",
+        "https://mt1.google.com/vt/lyrs=m&hl=vi&x={x}&y={y}&z={z}",
+        "https://mt2.google.com/vt/lyrs=m&hl=vi&x={x}&y={y}&z={z}",
+        "https://mt3.google.com/vt/lyrs=m&hl=vi&x={x}&y={y}&z={z}"
+      ],
+      "tileSize": 256
+    }
+  },
+  "layers": [
+    {
+      "id": "google-roadmap-layer",
+      "type": "raster",
+      "source": "google-roadmap",
+      "minzoom": 0,
+      "maxzoom": 22
+    }
+  ]
+}
