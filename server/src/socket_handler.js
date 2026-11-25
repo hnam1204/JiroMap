@@ -23,6 +23,7 @@ function handleSocketMessage(ws, message, currentContext) {
         heading: data.heading || 0.0,
         battery: data.battery || 100,
         timestamp: Date.now(),
+        clientSendTime: data.clientSendTime || null,
       };
 
       if (data.targetId) {
