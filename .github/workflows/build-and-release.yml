@@ -42,7 +42,11 @@ jobs:
 
       - name: Stage Android APK Artifact
         run: |
-          cp client/build/app/outputs/flutter-apk/app-release.apk ./JiroMap-v1.0.0.apk
+          if [ -f "client/build/app/outputs/flutter-apk/app-release.apk" ]; then
+            cp client/build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/JiroMap-v1.0.0.apk"
+          elif [ -f "build/app/outputs/flutter-apk/app-release.apk" ]; then
+            cp build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/JiroMap-v1.0.0.apk"
+          fi
 
       - name: Upload Android Artifact
         uses: actions/upload-artifact@v4
