@@ -79,7 +79,7 @@ jobs:
           cd client/build/ios/iphoneos
           mkdir -p Payload
           cp -r Runner.app Payload/
-          zip -qr ../../../JiroMap-v1.0.0.ipa Payload
+          zip -qr "$GITHUB_WORKSPACE/JiroMap-v1.0.0.ipa" Payload
           cd ../../..
 
       - name: Upload iOS Artifact
