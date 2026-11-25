@@ -43,7 +43,7 @@ class LocationService {
             timeLimit: Duration(seconds: 4),
           ),
         );
-        if (pos != null) return pos;
+        return pos;
       }
     } catch (_) {}
 
