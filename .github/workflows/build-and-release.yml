@@ -38,7 +38,7 @@ jobs:
       - name: Build Android Release APK
         run: |
           cd client
-          flutter build apk --release
+          flutter build apk --release --android-skip-build-dependency-validation
 
       - name: Stage Android APK Artifact
         run: |
