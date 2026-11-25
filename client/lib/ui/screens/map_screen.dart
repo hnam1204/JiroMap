@@ -12,6 +12,7 @@ import '../../services/websocket_service.dart';
 import '../widgets/bottom_dock.dart';
 import '../widgets/chat_sheet.dart';
 import '../widgets/friend_status_card.dart';
+import '../widgets/map_controls.dart';
 import '../widgets/scratch_map_dialog.dart';
 import '../widgets/settings_dialog.dart';
 import '../widgets/speedometer_hud.dart';
@@ -136,21 +137,11 @@ class _MapScreenState extends State<MapScreen> {
         setState(() => _myCurrentPosition = pos);
         final target = LatLng(pos.latitude, pos.longitude);
         _markerService.updateMyPuck(_mapController!, target);
-        _mapController!.animateCamera(
-          CameraUpdate.newLatLngZoom(target, AppConstants.defaultZoom),
-        );
+        _mapController!.animateCamera(CameraUpdate.newLatLngZoom(target, AppConstants.defaultZoom));
         if (mounted) {
-          ToastService.show(context, message: 'Đã tìm thấy vị trí của bạn', icon: Icons.gps_fixed_rounded);
+          ToastService.show(context, message: 'Đã khóa vị trí thực tế', icon: Icons.gps_fixed_rounded);
         }
       }
-    }
-  }
-
-  void _focusFriend() {
-    if (_friendData != null && _mapController != null) {
-      _mapController!.animateCamera(
-        CameraUpdate.newLatLngZoom(LatLng(_friendData!.lat, _friendData!.lng), AppConstants.defaultZoom),
-      );
     }
   }
 
@@ -160,8 +151,8 @@ class _MapScreenState extends State<MapScreen> {
       barrierColor: const Color(0x66000000),
       builder: (_) => ChatSheet(
         friendName: _config.friendId,
-        onSendMessage: (text) => ToastService.show(context, message: 'Đã gửi: "$text"', icon: Icons.send_rounded),
-        onSendQuickAction: (act) => ToastService.show(context, message: 'Đã gửi: "$act"', icon: Icons.near_me_outlined),
+        onSendMessage: (t) => ToastService.show(context, message: 'Đã phát: "$t"', icon: Icons.send_rounded),
+        onSendQuickAction: (a) => ToastService.show(context, message: 'Đã phát: "$a"', icon: Icons.near_me_rounded),
       ),
     );
   }
@@ -239,24 +230,38 @@ class _MapScreenState extends State<MapScreen> {
             userId: _config.myId,
             isOnline: _isConnected,
             onOpenSettings: _openSettings,
-            onOpenNotifications: () => ToastService.show(context, message: 'Không có thông báo mới.', icon: Icons.notifications_none_rounded),
+            onOpenNotifications: () => ToastService.show(context, message: 'Hệ thống radar bảo mật hoạt động', icon: Icons.shield_outlined),
+          ),
+          Positioned(
+            right: 16,
+            top: 86,
+            child: MapControls(
+              onZoomIn: () => _mapController?.animateCamera(CameraUpdate.zoomIn()),
+              onZoomOut: () => _mapController?.animateCamera(CameraUpdate.zoomOut()),
+              onResetBearing: () => _mapController?.animateCamera(CameraUpdate.bearingTo(0)),
+            ),
           ),
           Positioned(
             left: 20,
-            bottom: 110,
+            bottom: 104,
             child: SpeedometerHud(speedKmh: _mySpeed),
           ),
           if (_friendData != null)
             Positioned(
               right: 20,
-              bottom: 110,
-              child: FriendStatusCard(data: _friendData!, onTap: _focusFriend),
+              bottom: 104,
+              child: FriendStatusCard(
+                data: _friendData!,
+                onTap: () => _mapController?.animateCamera(
+                  CameraUpdate.newLatLngZoom(LatLng(_friendData!.lat, _friendData!.lng), AppConstants.defaultZoom),
+                ),
+              ),
             ),
           BottomDock(
-            onSearch: () => ToastService.show(context, message: 'Tính năng tìm kiếm địa điểm', icon: Icons.search_rounded),
+            onSearch: () => ToastService.show(context, message: 'Khám phá vùng lân cận', icon: Icons.explore_outlined),
             onScratchMap: () => showDialog(context: context, barrierColor: const Color(0x66000000), builder: (_) => const ScratchMapDialog()),
             onChat: _openChat,
-            onPlaces: () => ToastService.show(context, message: 'Vị trí hiện tại: Khu vực Đức Hòa', icon: Icons.location_on_outlined),
+            onPlaces: () => ToastService.show(context, message: 'Đang theo dõi vị trí nhóm', icon: Icons.people_outline_rounded),
             onRecenter: _recenterOnUser,
           ),
         ],

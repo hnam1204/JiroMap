@@ -20,17 +20,17 @@ class FriendStatusCard extends StatelessWidget {
 
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(20),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
         decoration: BoxDecoration(
-          color: AppColors.surfaceLight,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: AppColors.borderLight, width: 1),
+          color: AppColors.glassSurfaceLight,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppColors.glassBorderLight, width: 1),
           boxShadow: const [
             BoxShadow(
-              color: AppColors.shadowColor,
-              blurRadius: 14,
+              color: AppColors.ambientShadow,
+              blurRadius: 16,
               offset: Offset(0, 4),
             )
           ],
@@ -38,24 +38,21 @@ class FriendStatusCard extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Avatar profile tối giản tinh tế
             Container(
-              width: 34,
-              height: 34,
+              width: 32,
+              height: 32,
               decoration: const BoxDecoration(
                 shape: BoxShape.circle,
-                color: Color(0xFF1E293B),
+                color: AppColors.primary,
               ),
               child: Center(
                 child: Text(
                   initials,
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11),
                 ),
               ),
             ),
             const SizedBox(width: 8),
-
-            // Tên và Tốc độ di chuyển
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -65,18 +62,18 @@ class FriendStatusCard extends StatelessWidget {
                   children: [
                     Text(
                       data.userId,
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: AppColors.textDark),
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: AppColors.textDark),
                     ),
                     const SizedBox(width: 5),
-                    const Icon(Icons.battery_std_rounded, size: 12, color: AppColors.online),
+                    const Icon(Icons.bolt_rounded, size: 12, color: AppColors.emeraldPulse),
                   ],
                 ),
                 const SizedBox(height: 1),
                 Text(
-                  isMoving ? Formatters.formatSpeed(data.speed) : 'Đang dừng chân',
+                  Formatters.formatSpeed(data.speed),
                   style: TextStyle(
                     color: isMoving ? AppColors.accentBlue : AppColors.textMuted,
-                    fontSize: 12,
+                    fontSize: 11,
                     fontWeight: FontWeight.w800,
                   ),
                 ),

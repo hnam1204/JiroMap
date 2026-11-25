@@ -11,16 +11,17 @@ class SpeedometerHud extends StatelessWidget {
     final isDriving = speedKmh >= 15.0;
 
     return Container(
+      constraints: const BoxConstraints(minWidth: 105),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: AppColors.surfaceDark,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.borderDark, width: 1),
+        color: AppColors.glassSurfaceDark,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.glassBorderDark, width: 1),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x33000000),
-            blurRadius: 14,
-            offset: Offset(0, 5),
+            color: Color(0x3D000000),
+            blurRadius: 18,
+            offset: Offset(0, 6),
           )
         ],
       ),
@@ -36,17 +37,17 @@ class SpeedometerHud extends StatelessWidget {
                 height: 6,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: isDriving ? AppColors.iceBlue : Colors.white30,
+                  color: isDriving ? AppColors.iceCyan : Colors.white38,
                 ),
               ),
               const SizedBox(width: 5),
               Text(
                 isDriving ? 'LÁI XE' : 'ĐỨNG YÊN',
                 style: TextStyle(
-                  color: isDriving ? AppColors.iceBlue : Colors.white54,
+                  color: isDriving ? AppColors.iceCyan : Colors.white60,
                   fontSize: 9,
                   fontWeight: FontWeight.w800,
-                  letterSpacing: 0.6,
+                  letterSpacing: 0.8,
                 ),
               ),
             ],
@@ -62,13 +63,14 @@ class SpeedometerHud extends StatelessWidget {
                   color: AppColors.textWhite,
                   fontSize: 26,
                   fontWeight: FontWeight.w900,
+                  fontFamily: 'monospace',
                 ),
               ),
               const SizedBox(width: 4),
               const Text(
                 'km/h',
                 style: TextStyle(
-                  color: AppColors.iceBlue,
+                  color: AppColors.iceCyan,
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
                 ),

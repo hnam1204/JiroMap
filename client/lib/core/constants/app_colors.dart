@@ -1,23 +1,34 @@
 import 'package:flutter/material.dart';
 
 class AppColors {
-  // Brand & Luxury Accents (Titanium & Deep Slate)
-  static const Color primary = Color(0xFF0F172A); // Dark Slate Black
-  static const Color accentBlue = Color(0xFF0284C7); // Sky Precision Blue
-  static const Color iceBlue = Color(0xFF38BDF8); // Neon Ice Blue
+  // Brand & High-Tech Core Palette
+  static const Color primary = Color(0xFF0F172A); // Dark Slate Obsidian
+  static const Color surfaceMatte = Color(0xFF1E293B); // Matte Slate
+  static const Color accentBlue = Color(0xFF0284C7); // Electric Hyper Blue
+  static const Color iceCyan = Color(0xFF06B6D4); // Neon Ice Cyan
+  static const Color emeraldPulse = Color(0xFF10B981); // Emerald Active Beacon
+  static const Color roseAlert = Color(0xFFF43F5E); // Crimson Rose
 
-  // Status Indicator
-  static const Color online = Color(0xFF10B981); // Emerald Green
-  static const Color offline = Color(0xFF64748B); // Slate Grey
-  static const Color driving = Color(0xFF0284C7); // Active Drive Blue
-  static const Color speeding = Color(0xFFE11D48); // Rose Red
+  // Status Indicators
+  static const Color online = Color(0xFF10B981);
+  static const Color offline = Color(0xFF64748B);
+  static const Color driving = Color(0xFF0284C7);
+  static const Color speeding = Color(0xFFF43F5E);
 
-  // Surfaces & Glassmorphism
-  static const Color surfaceLight = Color(0xF5FFFFFF); // Frosted White 96%
-  static const Color surfaceDark = Color(0xF00F172A); // Frosted Matte Black
-  static const Color borderLight = Color(0x1F0F172A); // Subtle 12% Slate
-  static const Color borderDark = Color(0x26FFFFFF); // Subtle 15% White
-  static const Color shadowColor = Color(0x14000000); // Soft Ambient Shadow
+  // Glassmorphic Surfaces
+  static const Color glassSurfaceLight = Color(0xF2FFFFFF); // Frosted 95% White
+  static const Color glassSurfaceDark = Color(0xE60F172A); // Frosted 90% Obsidian
+  static const Color glassBorderLight = Color(0x1F0F172A); // 12% Slate Border
+  static const Color glassBorderDark = Color(0x26FFFFFF); // 15% White Rim
+  static const Color ambientShadow = Color(0x18000000); // Smooth Ambient Shadow
+
+  // Deprecated Aliases for Backward Compatibility
+  static const Color surfaceLight = glassSurfaceLight;
+  static const Color surfaceDark = glassSurfaceDark;
+  static const Color borderLight = glassBorderLight;
+  static const Color borderDark = glassBorderDark;
+  static const Color shadowColor = ambientShadow;
+  static const Color iceBlue = iceCyan;
 
   // Typography
   static const Color textDark = Color(0xFF0F172A);

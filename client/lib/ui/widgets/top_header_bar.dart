@@ -17,153 +17,122 @@ class TopHeaderBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final avatarLetters = userId.length >= 2 ? userId.substring(0, 2).toUpperCase() : 'ME';
+    final avatarText = userId.length >= 2 ? userId.substring(0, 2).toUpperCase() : 'ME';
 
     return SafeArea(
-      child: Center(
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 560),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Hàng 1: Brand Logo tối giản & Avatar Profile
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  // Logo JIROMAP phong cách Minimalist Titanium
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: AppColors.primary,
-                      borderRadius: BorderRadius.circular(18),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x260F172A),
-                          blurRadius: 10,
-                          offset: Offset(0, 3),
-                        )
-                      ],
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.near_me_outlined, color: Colors.white, size: 15),
-                        SizedBox(width: 6),
-                        Text(
-                          'JIROMAP',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 13,
-                            letterSpacing: 1.2,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  // Avatar Profile tối giản với viền mỏng
-                  InkWell(
-                    onTap: onOpenSettings,
-                    borderRadius: BorderRadius.circular(20),
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: const Color(0xFF1E293B),
-                            border: Border.all(color: Colors.white, width: 2),
-                            boxShadow: const [
-                              BoxShadow(color: AppColors.shadowColor, blurRadius: 8, offset: Offset(0, 2)),
-                            ],
-                          ),
-                          child: Center(
-                            child: Text(
-                              avatarLetters,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          top: 0,
-                          right: 0,
-                          child: Container(
-                            width: 11,
-                            height: 11,
-                            decoration: BoxDecoration(
-                              color: isOnline ? AppColors.online : AppColors.offline,
-                              shape: BoxShape.circle,
-                              border: Border.all(color: Colors.white, width: 2),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 8),
-
-              // Hàng 2: Trạng thái mã hóa & Chuông thông báo tối giản
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: AppColors.surfaceLight,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.borderLight, width: 1),
-                      boxShadow: const [
-                        BoxShadow(color: AppColors.shadowColor, blurRadius: 8, offset: Offset(0, 2)),
-                      ],
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.shield_outlined, size: 13, color: AppColors.online),
-                        SizedBox(width: 5),
-                        Text(
-                          'Định vị bảo mật • Đang bật',
-                          style: TextStyle(
-                            color: AppColors.textDark,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  InkWell(
-                    onTap: onOpenNotifications,
-                    borderRadius: BorderRadius.circular(18),
-                    child: Container(
-                      width: 36,
-                      height: 36,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Center(
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 540),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: AppColors.glassSurfaceLight,
+              borderRadius: BorderRadius.circular(28),
+              border: Border.all(color: AppColors.glassBorderLight, width: 1),
+              boxShadow: const [
+                BoxShadow(
+                  color: AppColors.ambientShadow,
+                  blurRadius: 20,
+                  offset: Offset(0, 4),
+                )
+              ],
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                // 1. Logo Brand & Pulsing Dot
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
                       decoration: BoxDecoration(
-                        color: AppColors.surfaceLight,
+                        color: isOnline ? AppColors.emeraldPulse : AppColors.offline,
                         shape: BoxShape.circle,
-                        border: Border.all(color: AppColors.borderLight, width: 1),
-                        boxShadow: const [
-                          BoxShadow(color: AppColors.shadowColor, blurRadius: 8, offset: Offset(0, 2)),
-                        ],
+                        boxShadow: isOnline
+                            ? [const BoxShadow(color: Color(0x6610B981), blurRadius: 6, spreadRadius: 1)]
+                            : null,
                       ),
-                      child: const Icon(Icons.notifications_outlined, size: 18, color: AppColors.textDark),
                     ),
+                    const SizedBox(width: 8),
+                    const Text(
+                      'JIROMAP',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1.5,
+                        color: AppColors.textDark,
+                      ),
+                    ),
+                  ],
+                ),
+
+                // 2. Center Pill (Status Telemetry)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                ],
-              ),
-            ],
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        isOnline ? Icons.bolt_rounded : Icons.cloud_off_rounded,
+                        size: 13,
+                        color: isOnline ? AppColors.accentBlue : AppColors.offline,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        isOnline ? 'LIVE • 47ms' : 'OFFLINE',
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textDark,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // 3. Actions: Notifications & Profile
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    InkWell(
+                      onTap: onOpenNotifications,
+                      borderRadius: BorderRadius.circular(16),
+                      child: const Padding(
+                        padding: EdgeInsets.all(6),
+                        child: Icon(Icons.notifications_none_rounded, size: 20, color: AppColors.textDark),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    InkWell(
+                      onTap: onOpenSettings,
+                      borderRadius: BorderRadius.circular(18),
+                      child: Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: AppColors.primary,
+                          border: Border.all(color: Colors.white, width: 1.5),
+                        ),
+                        child: Center(
+                          child: Text(
+                            avatarText,
+                            style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
