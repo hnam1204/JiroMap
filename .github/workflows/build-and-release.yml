@@ -1,0 +1,137 @@
+name: Build and Release Mobile Apps (Android & iOS)
+
+on:
+  push:
+    branches: [ main ]
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Install Dependencies
+        run: |
+          cd client
+          flutter pub get
+
+      - name: Build Android Release APK
+        run: |
+          cd client
+          flutter build apk --release
+
+      - name: Stage Android APK Artifact
+        run: |
+          cp client/build/app/outputs/flutter-apk/app-release.apk ./JiroMap-v1.0.0.apk
+
+      - name: Upload Android Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JiroMap-Android-APK
+          path: JiroMap-v1.0.0.apk
+          retention-days: 7
+
+  build-ios:
+    name: Build iOS IPA (Sideload)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Install Dependencies
+        run: |
+          cd client
+          flutter pub get
+
+      - name: Build iOS Release (Unsigned)
+        run: |
+          cd client
+          flutter build ios --release --no-codesign
+
+      - name: Package IPA from Payload
+        run: |
+          cd client/build/ios/iphoneos
+          mkdir -p Payload
+          cp -r Runner.app Payload/
+          zip -qr ../../../JiroMap-v1.0.0.ipa Payload
+          cd ../../..
+
+      - name: Upload iOS Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JiroMap-iOS-IPA
+          path: JiroMap-v1.0.0.ipa
+          retention-days: 7
+
+  publish-release:
+    name: Publish to GitHub Releases
+    needs: [build-android, build-ios]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Download Android Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: JiroMap-Android-APK
+          path: ./release-assets
+
+      - name: Download iOS Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: JiroMap-iOS-IPA
+          path: ./release-assets
+
+      - name: Create or Update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: "JiroMap Release v1.0.0 (Android APK & iOS IPA)"
+          body: |
+            # 🚀 JiroMap Mobile Release v1.0.0
+            
+            Ứng dụng định vị và theo dõi tốc độ thời gian thực phong cách Bump / Zenly.
+            
+            ### 📦 Tải về trực tiếp (Direct Downloads):
+            - **Android (APK)**: [`JiroMap-v1.0.0.apk`](https://github.com/${{ github.repository }}/releases/download/v1.0.0/JiroMap-v1.0.0.apk)
+              - Cài đặt trực tiếp: Tải về điện thoại Android $\rightarrow$ Mở file $\rightarrow$ Cho phép cài đặt nguồn không xác định.
+            - **iOS (IPA Sideload)**: [`JiroMap-v1.0.0.ipa`](https://github.com/${{ github.repository }}/releases/download/v1.0.0/JiroMap-v1.0.0.ipa)
+              - Cài đặt không qua App Store bằng: **TrollStore**, **AltStore**, **Sideloadly**, hoặc **Scarlet**.
+            
+            ### ⚡ Tính năng nổi bật:
+            - Bản đồ Vector 0đ vĩnh viễn (OpenFreeMap Positron).
+            - Giao diện Dynamic Island & Cockpit Speedometer HUD.
+            - Tọa độ GPS độ nhạy cao 2m, đo tốc độ $km/h$ thời gian thực.
+            - Kết nối Cloudflare Edge Server độ trễ siêu thấp (< 50ms).
+          files: |
+            ./release-assets/JiroMap-v1.0.0.apk
+            ./release-assets/JiroMap-v1.0.0.ipa
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
