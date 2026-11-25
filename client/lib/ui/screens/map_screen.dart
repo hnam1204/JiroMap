@@ -144,15 +144,15 @@ class _MapScreenState extends State<MapScreen> {
 
   void _toggleMapStyle() {
     setState(() {
-      if (_currentStyle == AppConstants.mapStyleLiberty) {
-        _currentStyle = AppConstants.mapStyleBright;
-        ToastService.show(context, message: 'Bản đồ: Rực rỡ tương phản cao', icon: Icons.wb_sunny_outlined);
-      } else if (_currentStyle == AppConstants.mapStyleBright) {
+      if (_currentStyle == AppConstants.mapStyleGoogleRoadmap) {
+        _currentStyle = AppConstants.mapStyleGoogleHybrid;
+        ToastService.show(context, message: 'Bản đồ: Google Maps Vệ tinh (Hybrid)', icon: Icons.satellite_alt_rounded);
+      } else if (_currentStyle == AppConstants.mapStyleGoogleHybrid) {
         _currentStyle = AppConstants.mapStylePositron;
-        ToastService.show(context, message: 'Bản đồ: Tối giản phẳng', icon: Icons.filter_b_and_w_rounded);
+        ToastService.show(context, message: 'Bản đồ: Tối giản Zenly / Bump', icon: Icons.filter_b_and_w_rounded);
       } else {
-        _currentStyle = AppConstants.mapStyleLiberty;
-        ToastService.show(context, message: 'Bản đồ: Chi tiết đường phố (Google Style)', icon: Icons.map_outlined);
+        _currentStyle = AppConstants.mapStyleGoogleRoadmap;
+        ToastService.show(context, message: 'Bản đồ: Google Maps Đường phố chính hãng', icon: Icons.map_outlined);
       }
     });
   }
