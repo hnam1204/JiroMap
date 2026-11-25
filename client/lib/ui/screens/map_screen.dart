@@ -38,6 +38,7 @@ class _MapScreenState extends State<MapScreen> {
   Position? _myCurrentPosition;
   Circle? _myPuckCircle;
   Circle? _myPuckHalo;
+  Symbol? _myPuckLabel;
   TelemetryData? _friendData;
   Circle? _friendCircle;
   Symbol? _friendSymbol;
@@ -58,7 +59,7 @@ class _MapScreenState extends State<MapScreen> {
   Future<void> _startServices() async {
     final granted = await _locationService.checkAndRequestPermission();
     if (granted) {
-      // 1. Lấy ngay vị trí hiện tại tức thì và lia camera tới
+      // 1. Khóa và lấy ngay vị trí hiện tại với độ chính xác cao nhất
       final initialPos = await _locationService.getCurrentLocation();
       if (initialPos != null && mounted) {
         setState(() => _myCurrentPosition = initialPos);
@@ -66,19 +67,30 @@ class _MapScreenState extends State<MapScreen> {
         _mapController?.animateCamera(
           CameraUpdate.newLatLngZoom(
             LatLng(initialPos.latitude, initialPos.longitude),
-            15.5,
+            AppConstants.defaultZoom, // Zoom chi tiết 16.8x
           ),
         );
       }
 
-      // 2. Theo dõi stream GPS liên tục
+      // 2. Lắng nghe stream GPS liên tục
       _locationService.startTracking(
         onUpdate: (speed, pos) {
+          final isFirstFix = _myCurrentPosition == null;
           setState(() {
             _mySpeed = speed;
             _myCurrentPosition = pos;
           });
           _updateMyPositionPuck(pos);
+
+          // Nếu là lần đầu bắt được tọa độ -> tự động bay camera đến đó
+          if (isFirstFix) {
+            _mapController?.animateCamera(
+              CameraUpdate.newLatLngZoom(
+                LatLng(pos.latitude, pos.longitude),
+                AppConstants.defaultZoom,
+              ),
+            );
+          }
 
           final telemetry = TelemetryData(
             userId: _config.myId,
@@ -99,25 +111,37 @@ class _MapScreenState extends State<MapScreen> {
     if (_mapController == null) return;
     final latLng = LatLng(pos.latitude, pos.longitude);
 
+    if (_myPuckLabel != null) await _mapController!.removeSymbol(_myPuckLabel!);
     if (_myPuckHalo != null) await _mapController!.removeCircle(_myPuckHalo!);
     if (_myPuckCircle != null) await _mapController!.removeCircle(_myPuckCircle!);
 
-    // Quầng sáng phát xung màu xanh bao quanh chấm vị trí của tôi
+    // 1. Quầng sáng radar phát xung mờ bao quanh
     _myPuckHalo = await _mapController!.addCircle(CircleOptions(
       geometry: latLng,
       circleColor: '#3B82F6',
-      circleOpacity: 0.25,
-      circleRadius: 18.0,
+      circleOpacity: 0.2,
+      circleRadius: 26.0,
       circleStrokeWidth: 0,
     ));
 
-    // Chấm xanh định vị chính tâm viền trắng
+    // 2. Chấm tròn định vị 3D màu xanh hoàng gia viền trắng dày
     _myPuckCircle = await _mapController!.addCircle(CircleOptions(
       geometry: latLng,
       circleColor: '#2563EB',
-      circleRadius: 8.5,
-      circleStrokeWidth: 3.0,
+      circleRadius: 10.0,
+      circleStrokeWidth: 3.5,
       circleStrokeColor: '#FFFFFF',
+    ));
+
+    // 3. Huy hiệu nhãn tên & trạng thái nổi trên đầu chấm vị trí chuẩn Bump
+    _myPuckLabel = await _mapController!.addSymbol(SymbolOptions(
+      geometry: latLng,
+      textField: '📍 Bạn đang ở đây',
+      textSize: 12.0,
+      textColor: '#1E40AF',
+      textHaloColor: '#FFFFFF',
+      textHaloWidth: 2.5,
+      textOffset: const Offset(0, -2.2),
     ));
   }
 
@@ -224,7 +248,7 @@ class _MapScreenState extends State<MapScreen> {
                 _mapController?.animateCamera(
                   CameraUpdate.newLatLngZoom(
                     LatLng(_myCurrentPosition!.latitude, _myCurrentPosition!.longitude),
-                    15.5,
+                    AppConstants.defaultZoom,
                   ),
                 );
               }
@@ -280,9 +304,12 @@ class _MapScreenState extends State<MapScreen> {
                 _mapController?.animateCamera(
                   CameraUpdate.newLatLngZoom(
                     LatLng(_myCurrentPosition!.latitude, _myCurrentPosition!.longitude),
-                    16.0,
+                    AppConstants.defaultZoom,
                   ),
                 );
+                if (mounted) {
+                  ToastService.show(context, message: 'Đã căn giữa vị trí của bạn', icon: Icons.my_location_rounded);
+                }
               } else {
                 final freshPos = await _locationService.getCurrentLocation();
                 if (freshPos != null) {
@@ -291,9 +318,12 @@ class _MapScreenState extends State<MapScreen> {
                   _mapController?.animateCamera(
                     CameraUpdate.newLatLngZoom(
                       LatLng(freshPos.latitude, freshPos.longitude),
-                      16.0,
+                      AppConstants.defaultZoom,
                     ),
                   );
+                  if (context.mounted) {
+                    ToastService.show(context, message: 'Đã tìm thấy vị trí của bạn', icon: Icons.gps_fixed_rounded);
+                  }
                 }
               }
             },
