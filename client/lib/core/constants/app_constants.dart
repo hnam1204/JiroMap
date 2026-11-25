@@ -10,8 +10,8 @@ class AppConstants {
   // Cấu hình GPS
   static const int gpsDistanceFilterMeters = 2; // Cập nhật khi di chuyển 2m
 
-  // Cấu hình mạng mặc định
-  static const String defaultServerUrl = 'ws://10.0.2.2:8080';
+  // Cấu hình mạng Cloudflare Edge Server chính thức
+  static const String defaultServerUrl = 'wss://jiromap.coongviec.workers.dev';
   static const String defaultMyId = 'nam';
   static const String defaultFriendId = 'friend';
 }
