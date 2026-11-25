@@ -1,30 +1,72 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:client/main.dart';
+import 'package:client/ui/widgets/speedometer_hud.dart';
+import 'package:client/ui/widgets/connection_badge.dart';
+import 'package:client/ui/widgets/friend_status_card.dart';
+import 'package:client/models/telemetry_data.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const BumpTrackerApp());
+  group('Kiểm thử Giao diện Widget Độc lập', () {
+    testWidgets('SpeedometerHud hiển thị ĐỨNG YÊN khi tốc độ < 15 km/h', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(body: SpeedometerHud(speedKmh: 5.0)),
+        ),
+      );
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+      expect(find.text('ĐỨNG YÊN'), findsOneWidget);
+      expect(find.text('5'), findsOneWidget);
+      expect(find.text('km/h'), findsOneWidget);
+    });
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+    testWidgets('SpeedometerHud hiển thị ĐANG LÁI XE khi tốc độ >= 15 km/h', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(body: SpeedometerHud(speedKmh: 42.0)),
+        ),
+      );
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+      expect(find.text('ĐANG LÁI XE'), findsOneWidget);
+      expect(find.text('42'), findsOneWidget);
+      expect(find.text('km/h'), findsOneWidget);
+    });
+
+    testWidgets('ConnectionBadge hiển thị đúng trạng thái kết nối', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(body: ConnectionBadge(isConnected: true, userId: 'nam')),
+        ),
+      );
+      expect(find.text('Online (nam)'), findsOneWidget);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(body: ConnectionBadge(isConnected: false, userId: 'nam')),
+        ),
+      );
+      expect(find.text('Mất kết nối'), findsOneWidget);
+    });
+
+    testWidgets('FriendStatusCard hiển thị đúng thông tin bạn bè và vận tốc', (WidgetTester tester) async {
+      final friendData = TelemetryData(
+        userId: 'huy_hoang',
+        lat: 10.77,
+        lng: 106.70,
+        speed: 38.0,
+        heading: 180.0,
+        timestamp: 12345,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FriendStatusCard(data: friendData, onTap: () {}),
+          ),
+        ),
+      );
+
+      expect(find.text('huy_hoang'), findsOneWidget);
+      expect(find.text('⚡ 38 km/h'), findsOneWidget);
+    });
   });
 }
