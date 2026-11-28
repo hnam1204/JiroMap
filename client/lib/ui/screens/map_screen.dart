@@ -3,6 +3,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_constants.dart';
+import '../../core/theme/app_tokens.dart';
 import '../../core/utils/toast_service.dart';
 import '../../models/connection_config.dart';
 import '../../models/telemetry_data.dart';
@@ -192,6 +193,9 @@ class _MapScreenState extends State<MapScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final safeAreaTop = MediaQuery.of(context).padding.top;
+    final isHybrid = _currentStyle == AppConstants.mapStyleGoogleHybrid;
+
     final targetCenter = _userInitialLatLng ??
         (_myCurrentPosition != null
             ? LatLng(_myCurrentPosition!.latitude, _myCurrentPosition!.longitude)
@@ -201,6 +205,7 @@ class _MapScreenState extends State<MapScreen> {
       backgroundColor: const Color(0xFFF1F5F9),
       body: Stack(
         children: [
+          // 1. Core Map Viewport
           MapLibreMap(
             key: ValueKey(_currentStyle),
             styleString: _currentStyle,
@@ -216,9 +221,11 @@ class _MapScreenState extends State<MapScreen> {
               }
             },
           ),
+
+          // 2. Telemetry / Locating Banner (Anchored cleanly below header)
           if (_isLocating)
             Positioned(
-              top: 52,
+              top: safeAreaTop + AppTokens.headerHeight + 14,
               left: 20,
               right: 20,
               child: Center(
@@ -249,6 +256,8 @@ class _MapScreenState extends State<MapScreen> {
                 ),
               ),
             ),
+
+          // 3. Top Zone: Slim Header Bar
           Positioned(
             top: 0,
             left: 0,
@@ -260,21 +269,39 @@ class _MapScreenState extends State<MapScreen> {
               onOpenNotifications: () => ToastService.show(context, message: 'Hệ thống radar bảo mật hoạt động', icon: Icons.shield_outlined),
             ),
           ),
+
+          // 4. Right Rail: Map Layer Toggle (Dynamically anchored below Header)
           Positioned(
             right: 16,
-            top: 76,
-            child: MapControls(
-              onZoomIn: () => _mapController?.animateCamera(CameraUpdate.zoomIn()),
-              onZoomOut: () => _mapController?.animateCamera(CameraUpdate.zoomOut()),
+            top: safeAreaTop + AppTokens.headerHeight + 14,
+            child: MapLayerControl(
               onToggleStyle: _toggleMapStyle,
-              onResetBearing: () => _mapController?.animateCamera(CameraUpdate.bearingTo(0)),
+              isHybrid: isHybrid,
             ),
           ),
-          Positioned(left: 20, bottom: 104, child: SpeedometerHud(speedKmh: _mySpeed)),
+
+          // 5. Thumb Zone (Bottom): Speedometer HUD (Adaptive Chip / Card)
+          Positioned(
+            left: 16,
+            bottom: 96,
+            child: SpeedometerHud(speedKmh: _mySpeed),
+          ),
+
+          // 6. Thumb Zone (Bottom): Recenter Floating Action Button
+          Positioned(
+            right: 16,
+            bottom: 96,
+            child: RecenterFloatingButton(
+              onRecenter: _recenterOnUser,
+            ),
+          ),
+
+          // 7. Friend Telemetry Card (If friend is online)
           if (_friendData != null)
             Positioned(
-              right: 20,
-              bottom: 104,
+              left: 16,
+              right: 76,
+              bottom: 144,
               child: FriendStatusCard(
                 data: _friendData!,
                 onTap: () => _mapController?.animateCamera(
@@ -282,12 +309,19 @@ class _MapScreenState extends State<MapScreen> {
                 ),
               ),
             ),
-          BottomDock(
-            onSearch: () => ToastService.show(context, message: 'Khám phá vùng lân cận', icon: Icons.explore_outlined),
-            onScratchMap: () => showDialog(context: context, barrierColor: const Color(0x66000000), builder: (_) => const ScratchMapDialog()),
-            onChat: _openChat,
-            onPlaces: () => ToastService.show(context, message: 'Đang theo dõi vị trí nhóm', icon: Icons.people_outline_rounded),
-            onRecenter: _recenterOnUser,
+
+          // 8. Bottom Navigation Dock (5-item layout with central BUMP wave)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 20,
+            child: BottomDock(
+              onSearch: () => ToastService.show(context, message: 'Khám phá vùng lân cận', icon: Icons.explore_outlined),
+              onScratchMap: () => showDialog(context: context, barrierColor: const Color(0x66000000), builder: (_) => const ScratchMapDialog()),
+              onBump: _openChat,
+              onFriends: () => ToastService.show(context, message: 'Đang theo dõi vị trí nhóm', icon: Icons.people_outline_rounded),
+              onSettings: _openSettings,
+            ),
           ),
         ],
       ),

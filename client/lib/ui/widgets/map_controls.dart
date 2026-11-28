@@ -1,26 +1,72 @@
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/theme/app_tokens.dart';
 
-class MapControls extends StatelessWidget {
-  final VoidCallback onZoomIn;
-  final VoidCallback onZoomOut;
+/// Single Right-Rail Map Layer Toggle Button (44x44 minimum touch target)
+class MapLayerControl extends StatelessWidget {
   final VoidCallback onToggleStyle;
-  final VoidCallback onResetBearing;
+  final bool isHybrid;
 
-  const MapControls({
+  const MapLayerControl({
     super.key,
-    required this.onZoomIn,
-    required this.onZoomOut,
     required this.onToggleStyle,
-    required this.onResetBearing,
+    this.isHybrid = false,
   });
 
   @override
   Widget build(BuildContext context) {
     return Container(
+      width: AppTokens.minTouchTarget,
+      height: AppTokens.minTouchTarget,
       decoration: BoxDecoration(
         color: AppColors.glassSurfaceLight,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppTokens.buttonRadius),
+        border: Border.all(color: AppColors.glassBorderLight, width: 1),
+        boxShadow: const [
+          BoxShadow(
+            color: AppColors.ambientShadow,
+            blurRadius: 14,
+            offset: Offset(0, 3),
+          )
+        ],
+      ),
+      child: Tooltip(
+        message: isHybrid ? 'Chuyển về Bản đồ Đường phố' : 'Chuyển sang Bản đồ Vệ tinh',
+        child: InkWell(
+          onTap: onToggleStyle,
+          borderRadius: BorderRadius.circular(AppTokens.buttonRadius),
+          child: Center(
+            child: Icon(
+              isHybrid ? Icons.map_outlined : Icons.satellite_alt_rounded,
+              size: 20,
+              color: AppTokens.textPrimary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Floating Recenter Button positioned in Thumb Zone (Right-Bottom)
+class RecenterFloatingButton extends StatelessWidget {
+  final VoidCallback onRecenter;
+  final bool isTracking;
+
+  const RecenterFloatingButton({
+    super.key,
+    required this.onRecenter,
+    this.isTracking = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 48,
+      height: 48,
+      decoration: BoxDecoration(
+        color: AppColors.glassSurfaceLight,
+        shape: BoxShape.circle,
         border: Border.all(color: AppColors.glassBorderLight, width: 1),
         boxShadow: const [
           BoxShadow(
@@ -30,30 +76,18 @@ class MapControls extends StatelessWidget {
           )
         ],
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _buildBtn(icon: Icons.add_rounded, tooltip: 'Phóng to', onTap: onZoomIn),
-          Container(width: 22, height: 1, color: const Color(0xFFE2E8F0)),
-          _buildBtn(icon: Icons.remove_rounded, tooltip: 'Thu nhỏ', onTap: onZoomOut),
-          Container(width: 22, height: 1, color: const Color(0xFFE2E8F0)),
-          _buildBtn(icon: Icons.layers_outlined, tooltip: 'Đổi kiểu bản đồ', onTap: onToggleStyle),
-          Container(width: 22, height: 1, color: const Color(0xFFE2E8F0)),
-          _buildBtn(icon: Icons.navigation_outlined, tooltip: 'Bắc', onTap: onResetBearing),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildBtn({required IconData icon, required String tooltip, required VoidCallback onTap}) {
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Icon(icon, size: 20, color: AppColors.textDark),
+      child: Tooltip(
+        message: 'Định vị lại vị trí của bạn',
+        child: InkWell(
+          onTap: onRecenter,
+          borderRadius: BorderRadius.circular(24),
+          child: Center(
+            child: Icon(
+              isTracking ? Icons.my_location_rounded : Icons.location_searching_rounded,
+              size: 22,
+              color: isTracking ? AppColors.accentBlue : AppTokens.textSecondary,
+            ),
+          ),
         ),
       ),
     );
