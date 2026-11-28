@@ -1,55 +1,9 @@
 class AppConstants {
-  // 1. Google Maps Đường phố Chính hãng (Chi tiết 100% từng ngõ hẻm, số nhà, tiếng Việt, 0đ vĩnh viễn)
-  static const String mapStyleGoogleRoadmap = '''{
-  "version": 8,
-  "sources": {
-    "google-tiles": {
-      "type": "raster",
-      "tiles": [
-        "https://mt0.google.com/vt/lyrs=m&hl=vi&x={x}&y={y}&z={z}",
-        "https://mt1.google.com/vt/lyrs=m&hl=vi&x={x}&y={y}&z={z}",
-        "https://mt2.google.com/vt/lyrs=m&hl=vi&x={x}&y={y}&z={z}",
-        "https://mt3.google.com/vt/lyrs=m&hl=vi&x={x}&y={y}&z={z}"
-      ],
-      "tileSize": 256
-    }
-  },
-  "layers": [
-    {
-      "id": "google-tiles-layer",
-      "type": "raster",
-      "source": "google-tiles",
-      "minzoom": 0,
-      "maxzoom": 22
-    }
-  ]
-}''';
+  // 1. Google Maps Đường phố Chính hãng (Asset path tương thích 100% iOS & Android)
+  static const String mapStyleGoogleRoadmap = 'assets/styles/google_roadmap.json';
 
-  // 2. Google Maps Vệ tinh Hybrid (Ảnh chụp vệ tinh độ phân giải cao + Tên đường tiếng Việt)
-  static const String mapStyleGoogleHybrid = '''{
-  "version": 8,
-  "sources": {
-    "google-hybrid-tiles": {
-      "type": "raster",
-      "tiles": [
-        "https://mt0.google.com/vt/lyrs=y&hl=vi&x={x}&y={y}&z={z}",
-        "https://mt1.google.com/vt/lyrs=y&hl=vi&x={x}&y={y}&z={z}",
-        "https://mt2.google.com/vt/lyrs=y&hl=vi&x={x}&y={y}&z={z}",
-        "https://mt3.google.com/vt/lyrs=y&hl=vi&x={x}&y={y}&z={z}"
-      ],
-      "tileSize": 256
-    }
-  },
-  "layers": [
-    {
-      "id": "google-hybrid-layer",
-      "type": "raster",
-      "source": "google-hybrid-tiles",
-      "minzoom": 0,
-      "maxzoom": 22
-    }
-  ]
-}''';
+  // 2. Google Maps Vệ tinh Hybrid
+  static const String mapStyleGoogleHybrid = 'assets/styles/google_hybrid.json';
 
   // 3. OpenFreeMap Positron (Tối giản phẳng phong cách Bump/Zenly)
   static const String mapStylePositron = 'https://tiles.openfreemap.org/styles/positron';
