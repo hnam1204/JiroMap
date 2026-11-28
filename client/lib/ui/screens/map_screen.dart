@@ -223,9 +223,7 @@ class _MapScreenState extends State<MapScreen> {
             key: ValueKey(_currentStyle),
             styleString: _currentStyle,
             initialCameraPosition: CameraPosition(target: targetCenter, zoom: AppConstants.defaultZoom),
-            myLocationEnabled: true,
-            myLocationTrackingMode: MyLocationTrackingMode.tracking,
-            myLocationRenderMode: MyLocationRenderMode.compass,
+            myLocationEnabled: false,
             onMapCreated: (c) => _mapController = c,
             onStyleLoadedCallback: () {
               if (_myCurrentPosition != null && _mapController != null) {

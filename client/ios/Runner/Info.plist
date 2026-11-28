@@ -44,6 +44,13 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 
+	<key>io.flutter.embedded_views_preview</key>
+	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
 	<!-- Location permissions -->
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Ứng dụng cần quyền định vị để hiển thị vị trí và tốc độ di chuyển.</string>
