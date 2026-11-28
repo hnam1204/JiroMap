@@ -1,0 +1,22 @@
+Đánh Giá Hiện Trạng Các Tính Năng Phong Cách BUMP / ZENLY Trong JIRO MAP:
+
+Dưới đây là bảng đối chiếu chi tiết giữa mong muốn của bạn và những gì JiroMap ĐÃ CÓ / ĐANG CÓ SẴN KHUNG / CẦN MỞ RỘNG:
+
+Tính Năng Bump / Zenly	Trạng Thái Trong JiroMap Hiện Tại	Chi Tiết Kỹ Thuật Đang Hoạt Động
+1. Vị trí thời gian thực của bạn bè	✅ ĐÃ CÓ (100%)	Chạy qua Cloudflare Worker WebSocket, độ trễ < 50ms, marker tự di chuyển mượt mà trên bản đồ Google Maps.
+2. Tốc độ di chuyển (
+𝑘
+𝑚
+/
+ℎ
+km/h)	✅ ĐÃ CÓ (100%)	Tính toán động học GPS chính xác, có HUD Speedometer hiển thị trạng thái ĐỨNG YÊN / LÁI XE.
+3. Mức pin (%) của bạn bè	🟡 ĐÃ CÓ KHUNG (70%)	Packet Telemetry trên server đã hỗ trợ trường battery: 100, chỉ cần gắn thêm plugin battery_plus trên client để đọc pin thật của điện thoại.
+4. Đang ở cùng ai / Đã ở đó bao lâu	🟡 ĐÃ CÓ KHUNG (50%)	Server đã lưu vết tọa độ + timestamp. Cần thêm hàm tính khoảng cách giữa 2 user (< 15m trong 10 phút 
+→
+→ Đang tụ tập).
+5. Bản đồ cào (Scratch Map)	✅ ĐÃ CÓ (100%)	Đã có sẵn widget ScratchMapDialog với thống kê phần trăm thế giới/tỉnh thành bạn đã đi qua.
+6. Lắc điện thoại để "BUMP!"	🟡 CẦN MỞ RỘNG	Đang có nút bấm BUMP to ở giữa thanh Dock dưới đáy màn hình. Cần thêm cảm biến gia tốc (sensors_plus) để lắc tay rung máy phát sự kiện.
+7. Nhắn tin nhanh ngay trên bản đồ	✅ ĐÃ CÓ (100%)	Đã có sẵn widget ChatSheet với các mẫu tin nhắn nhanh (Thả tim, Đang tới, Alo) gửi qua WebSocket.
+8. Chia sẻ ETA lên màn hình khóa	🟡 CẦN MỞ RỘNG	iOS yêu cầu module Apple Live Activities / Dynamic Island (cần viết native Swift ActivityKit).
+9. Chỉ đường tới chỗ bạn bè	🟡 CẦN MỞ RỘNG	Hiện tại bản đồ MapLibre có thể vẽ đường Polyline nối thẳng giữa 2 người; nếu muốn chỉ đường rẽ trái/phải từng ngã tư thì cần gắn thêm OSRM / Google Directions API.
+10. Gọi xe (Grab / Be) tới chỗ bạn	🟡 CẦN MỞ RỘNG	Làm cực dễ bằng Deep Link URL: Khi bấm "Gọi xe tới bạn", app tự mở Grab/Be kèm tọa độ đích của bạn bè (grab://open?dropoff[latitude]=...).

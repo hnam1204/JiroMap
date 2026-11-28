@@ -1,6 +1,8 @@
 {
   "version": 8,
   "name": "Google Maps Hybrid",
+  "glyphs": "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
+  "sprite": "https://demotiles.maplibre.org/styles/osm-bright/sprite",
   "sources": {
     "google-hybrid-tiles": {
       "type": "raster",
@@ -14,6 +16,13 @@
     }
   },
   "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": {
+        "background-color": "#0b1526"
+      }
+    },
     {
       "id": "google-hybrid-layer",
       "type": "raster",

@@ -151,15 +151,18 @@ class _MapScreenState extends State<MapScreen> {
 
   void _toggleMapStyle() {
     setState(() {
-      if (_currentStyle == AppConstants.mapStyleGoogleRoadmap) {
-        _currentStyle = AppConstants.mapStyleGoogleHybrid;
-        ToastService.show(context, message: 'Bản đồ: Google Maps Vệ tinh (Hybrid)', icon: Icons.satellite_alt_rounded);
-      } else if (_currentStyle == AppConstants.mapStyleGoogleHybrid) {
+      if (_currentStyle == AppConstants.mapStyleLiberty) {
         _currentStyle = AppConstants.mapStylePositron;
         ToastService.show(context, message: 'Bản đồ: Tối giản Zenly / Bump', icon: Icons.filter_b_and_w_rounded);
-      } else {
+      } else if (_currentStyle == AppConstants.mapStylePositron) {
         _currentStyle = AppConstants.mapStyleGoogleRoadmap;
         ToastService.show(context, message: 'Bản đồ: Google Maps Đường phố chính hãng', icon: Icons.map_outlined);
+      } else if (_currentStyle == AppConstants.mapStyleGoogleRoadmap) {
+        _currentStyle = AppConstants.mapStyleGoogleHybrid;
+        ToastService.show(context, message: 'Bản đồ: Google Maps Vệ tinh (Hybrid)', icon: Icons.satellite_alt_rounded);
+      } else {
+        _currentStyle = AppConstants.mapStyleLiberty;
+        ToastService.show(context, message: 'Bản đồ: Vector Chuẩn Zenly (Liberty)', icon: Icons.public_rounded);
       }
     });
   }
@@ -195,28 +198,13 @@ class _MapScreenState extends State<MapScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_isLocating && _userInitialLatLng == null) {
-      return Scaffold(
-        backgroundColor: AppColors.primary,
-        body: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: const [
-              SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.5, valueColor: AlwaysStoppedAnimation<Color>(Colors.white))),
-              SizedBox(height: 16),
-              Text('ĐANG ĐỊNH VỊ VỊ TRÍ CỦA BẠN...', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1.2)),
-            ],
-          ),
-        ),
-      );
-    }
-
     final targetCenter = _userInitialLatLng ??
         (_myCurrentPosition != null
             ? LatLng(_myCurrentPosition!.latitude, _myCurrentPosition!.longitude)
             : const LatLng(AppConstants.defaultLat, AppConstants.defaultLng));
 
     return Scaffold(
+      backgroundColor: const Color(0xFFF1F5F9),
       body: Stack(
         children: [
           MapLibreMap(
@@ -234,6 +222,39 @@ class _MapScreenState extends State<MapScreen> {
               }
             },
           ),
+          if (_isLocating)
+            Positioned(
+              top: 52,
+              left: 20,
+              right: 20,
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withValues(alpha: 0.85),
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: const [
+                      BoxShadow(color: Colors.black26, blurRadius: 8, offset: Offset(0, 2)),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: const [
+                      SizedBox(
+                        width: 12,
+                        height: 12,
+                        child: CircularProgressIndicator(strokeWidth: 2, valueColor: AlwaysStoppedAnimation<Color>(Colors.white)),
+                      ),
+                      SizedBox(width: 8),
+                      Text(
+                        'ĐANG KHÓA VỊ TRÍ GPS...',
+                        style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 0.8),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           Positioned(
             top: 0,
             left: 0,

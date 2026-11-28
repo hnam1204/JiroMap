@@ -14,7 +14,6 @@ class LocationService {
       if (!kIsWeb) {
         final serviceEnabled = await Geolocator.isLocationServiceEnabled();
         if (!serviceEnabled) {
-          await Geolocator.openLocationSettings();
           return false;
         }
       }
@@ -24,27 +23,25 @@ class LocationService {
         permission = await Geolocator.requestPermission();
         if (permission == LocationPermission.denied) return false;
       }
-      return permission != LocationPermission.deniedForever;
+      return permission == LocationPermission.whileInUse ||
+          permission == LocationPermission.always;
     } catch (_) {
-      return true;
+      return false;
     }
   }
 
   Future<Position?> getCurrentLocation() async {
     try {
-      final granted = await checkAndRequestPermission();
-      if (granted) {
-        final last = await Geolocator.getLastKnownPosition();
-        if (last != null) return last;
+      final last = await Geolocator.getLastKnownPosition();
+      if (last != null) return last;
 
-        final pos = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.high,
-            timeLimit: Duration(seconds: 4),
-          ),
-        );
-        return pos;
-      }
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 3),
+        ),
+      );
+      return pos;
     } catch (_) {}
 
     // Fallback tự động lấy vị trí chính xác theo IP (dành cho Web & PC không có chip GPS)

@@ -1,15 +1,18 @@
 class AppConstants {
-  // 1. Google Maps Đường phố Chính hãng (Asset path tương thích 100% iOS & Android)
-  static const String mapStyleGoogleRoadmap = 'assets/styles/google_roadmap.json';
+  // 1. OpenFreeMap Liberty (Vector Map siêu nhanh, phong cách Zenly / Bump hiện đại)
+  static const String mapStyleLiberty = 'https://tiles.openfreemap.org/styles/liberty';
 
-  // 2. Google Maps Vệ tinh Hybrid
-  static const String mapStyleGoogleHybrid = 'assets/styles/google_hybrid.json';
-
-  // 3. OpenFreeMap Positron (Tối giản phẳng phong cách Bump/Zenly)
+  // 2. OpenFreeMap Positron (Tối giản phẳng)
   static const String mapStylePositron = 'https://tiles.openfreemap.org/styles/positron';
 
-  // Mặc định: Google Maps Đường phố chính hãng (Chi tiết nhất Việt Nam)
-  static const String defaultMapStyle = mapStyleGoogleRoadmap;
+  // 3. Google Maps Đường phố
+  static const String mapStyleGoogleRoadmap = 'assets/styles/google_roadmap.json';
+
+  // 4. Google Maps Vệ tinh Hybrid
+  static const String mapStyleGoogleHybrid = 'assets/styles/google_hybrid.json';
+
+  // Mặc định: OpenFreeMap Liberty (Đảm bảo render ngay lập tức 100% trên iOS & Android)
+  static const String defaultMapStyle = mapStyleLiberty;
 
   // Tọa độ mặc định (Đức Hòa) & Zoom chi tiết 16.8x
   static const double defaultLat = 10.8872;

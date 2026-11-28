@@ -53,14 +53,8 @@
 	</dict>
 	<!-- Location permissions -->
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Ứng dụng cần quyền định vị để hiển thị vị trí và tốc độ di chuyển.</string>
+	<string>JiroMap cần quyền truy cập vị trí để hiển thị vị trí của bạn trên bản đồ và chia sẻ với bạn bè.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Ứng dụng cần quyền định vị ngầm để cập nhật vị trí cho bạn bè.</string>
-	<key>NSLocationAlwaysUsageDescription</key>
-	<string>Ứng dụng cần quyền định vị ngầm liên tục.</string>
-	<key>UIBackgroundModes</key>
-	<array>
-		<string>location</string>
-	</array>
+	<string>JiroMap cần quyền truy cập vị trí để hiển thị vị trí của bạn trên bản đồ và chia sẻ với bạn bè.</string>
 </dict>
 </plist>
