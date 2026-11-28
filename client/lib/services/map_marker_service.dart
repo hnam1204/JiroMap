@@ -37,6 +37,7 @@ class MapMarkerService {
     _myPuckLabel = await controller.addSymbol(SymbolOptions(
       geometry: pos,
       textField: 'Bạn',
+      fontNames: const ['Noto Sans Regular'],
       textSize: 11.0,
       textColor: '#0F172A',
       textHaloColor: '#FFFFFF',
@@ -62,6 +63,7 @@ class MapMarkerService {
     _friendSymbol = await controller.addSymbol(SymbolOptions(
       geometry: pos,
       textField: '${data.userId}\n${data.speed.toInt()} km/h',
+      fontNames: const ['Noto Sans Regular'],
       textSize: 11.0,
       textColor: '#0F172A',
       textHaloColor: '#FFFFFF',
