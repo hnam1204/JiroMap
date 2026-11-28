@@ -11,8 +11,8 @@ class AppConstants {
   // 4. Google Maps Vệ tinh Hybrid
   static const String mapStyleGoogleHybrid = 'assets/styles/google_hybrid.json';
 
-  // Mặc định: OpenFreeMap Liberty (Đảm bảo render ngay lập tức 100% trên iOS & Android)
-  static const String defaultMapStyle = mapStyleLiberty;
+  // Mặc định: OpenFreeMap Positron (Tối giản phẳng phong cách Bump/Zenly, 100% không lỗi font)
+  static const String defaultMapStyle = mapStylePositron;
 
   // Tọa độ mặc định (Đức Hòa) & Zoom chi tiết 16.8x
   static const double defaultLat = 10.8872;
