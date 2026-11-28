@@ -135,7 +135,7 @@ jobs:
               - Cài đặt không qua App Store bằng: **TrollStore**, **AltStore**, **Sideloadly**, hoặc **Scarlet**.
             
             ### ⚡ Tính năng nổi bật:
-            - Bản đồ Vector 0đ vĩnh viễn (OpenFreeMap Positron).
+            - Bản đồ Google Maps Đường phố & Vệ tinh Hybrid độ nét cao.
             - Giao diện Dynamic Island & Cockpit Speedometer HUD.
             - Tọa độ GPS độ nhạy cao 2m, đo tốc độ $km/h$ thời gian thực.
             - Kết nối Cloudflare Edge Server độ trễ siêu thấp (< 50ms).

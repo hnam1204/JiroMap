@@ -20,7 +20,7 @@
 
 ## 🌟 Điểm nổi bật & Khác biệt Kỹ thuật
 
-* 🆓 **Bản đồ $0 Trọn đời (Zero-Cost Vector Map)**: Không dùng Google Maps hay Mapbox trả phí. Tích hợp trực tiếp **MapLibre** và **OpenFreeMap Positron** (giao diện xám tối giản, 60fps GPU render, không cần API Key, không lo phát sinh chi phí).
+* 🗺️ **Bản đồ Google Maps Chính hãng ($0 chi phí)**: Sử dụng trực tiếp tile Google Maps Đường phố (Roadmap) và Google Maps Vệ tinh (Hybrid). Chi tiết 100% từng số nhà, ngõ ngách, địa danh tiếng Việt tại Việt Nam, render mượt mà trên nền MapLibre GPU.
 * ⚡ **Động học Tức thời (Live Telemetry)**: Thu thập GPS trực tiếp từ phần cứng, chuyển đổi $m/s \rightarrow km/h$, tự động kích hoạt trạng thái `⚡ ĐANG LÁI XE` khi tốc độ $\ge 15\text{ km/h}$.
 * 🎨 **Giao diện Gen Z Thương mại hóa**:
   * Huy hiệu **BUMP 3D** đổ bóng gradient.

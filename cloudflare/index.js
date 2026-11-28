@@ -170,7 +170,7 @@ export default {
       <div class="lg:col-span-2 rounded-xl bg-slate-900 border border-slate-800 overflow-hidden flex flex-col h-[480px]">
         <div class="p-3 border-b border-slate-800 flex justify-between items-center bg-slate-900/50">
           <span class="text-xs font-bold text-slate-300">BẢN ĐỒ VỊ TRÍ BẠN BÈ THỜI GIAN THỰC</span>
-          <span class="text-[11px] text-slate-500">OpenFreeMap Positron (0đ)</span>
+          <span class="text-[11px] text-slate-500">Google Maps Roadmap (0đ)</span>
         </div>
         <div id="admin-map" class="flex-1 w-full"></div>
       </div>
@@ -191,7 +191,30 @@ export default {
   <script>
     let map = new maplibregl.Map({
       container: 'admin-map',
-      style: 'https://tiles.openfreemap.org/styles/liberty',
+      style: {
+        version: 8,
+        sources: {
+          'google-tiles': {
+            type: 'raster',
+            tiles: [
+              'https://mt0.google.com/vt/lyrs=m&hl=vi&x={x}&y={y}&z={z}',
+              'https://mt1.google.com/vt/lyrs=m&hl=vi&x={x}&y={y}&z={z}',
+              'https://mt2.google.com/vt/lyrs=m&hl=vi&x={x}&y={y}&z={z}',
+              'https://mt3.google.com/vt/lyrs=m&hl=vi&x={x}&y={y}&z={z}'
+            ],
+            tileSize: 256
+          }
+        },
+        layers: [
+          {
+            id: 'google-tiles-layer',
+            type: 'raster',
+            source: 'google-tiles',
+            minzoom: 0,
+            maxzoom: 22
+          }
+        ]
+      },
       center: [106.4716, 10.8872],
       zoom: 14
     });
