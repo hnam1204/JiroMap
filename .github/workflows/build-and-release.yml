@@ -38,14 +38,15 @@ jobs:
       - name: Build Android Release APK
         run: |
           cd client
-          flutter build apk --release --android-skip-build-dependency-validation
+          mkdir -p build/symbols
+          flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols --android-skip-build-dependency-validation
 
       - name: Stage Android APK Artifact
         run: |
-          if [ -f "client/build/app/outputs/flutter-apk/app-release.apk" ]; then
+          if [ -f "client/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk" ]; then
+            cp client/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$GITHUB_WORKSPACE/JiroMap-v1.0.0.apk"
+          elif [ -f "client/build/app/outputs/flutter-apk/app-release.apk" ]; then
             cp client/build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/JiroMap-v1.0.0.apk"
-          elif [ -f "build/app/outputs/flutter-apk/app-release.apk" ]; then
-            cp build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/JiroMap-v1.0.0.apk"
           fi
 
       - name: Upload Android Artifact
@@ -76,14 +77,18 @@ jobs:
       - name: Build iOS Release (Unsigned)
         run: |
           cd client
-          flutter build ios --release --no-codesign
+          mkdir -p build/symbols
+          flutter build ios --release --no-codesign --obfuscate --split-debug-info=build/symbols
 
       - name: Package IPA from Payload
         run: |
           cd client/build/ios/iphoneos
+          # Strip debug symbols from binaries and dynamic frameworks
+          strip -S Runner.app/Runner 2>/dev/null || true
+          find Runner.app/Frameworks -type f -perm +111 -exec strip -S {} + 2>/dev/null || true
           mkdir -p Payload
           cp -r Runner.app Payload/
-          zip -qr "$GITHUB_WORKSPACE/JiroMap-v1.0.0.ipa" Payload
+          zip -9 -qr "$GITHUB_WORKSPACE/JiroMap-v1.0.0.ipa" Payload
           cd ../../..
 
       - name: Upload iOS Artifact
