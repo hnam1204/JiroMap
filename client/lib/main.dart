@@ -1,19 +1,19 @@
 import 'package:flutter/material.dart';
 import 'core/constants/app_colors.dart';
-import 'ui/screens/map_screen.dart';
+import 'ui/screens/startup_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const BumpTrackerApp());
+  runApp(const JiroMapApp());
 }
 
-class BumpTrackerApp extends StatelessWidget {
-  const BumpTrackerApp({super.key});
+class JiroMapApp extends StatelessWidget {
+  const JiroMapApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'JiroMap Bump Tracker',
+      title: 'Jiro Map',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
@@ -22,7 +22,7 @@ class BumpTrackerApp extends StatelessWidget {
         ),
         useMaterial3: true,
       ),
-      home: const MapScreen(),
+      home: const StartupScreen(),
     );
   }
 }

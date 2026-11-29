@@ -1,0 +1,61 @@
+import 'package:flutter/material.dart';
+import '../../core/constants/app_colors.dart';
+import '../../core/theme/app_tokens.dart';
+
+class JiroFloatingActions extends StatelessWidget {
+  final VoidCallback onSearch;
+  final VoidCallback onRecenter;
+
+  const JiroFloatingActions({
+    super.key,
+    required this.onSearch,
+    required this.onRecenter,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        _FloatingAction(
+            icon: Icons.search_rounded, label: 'Tìm kiếm', onTap: onSearch),
+        _FloatingAction(
+            icon: Icons.my_location_rounded,
+            label: 'Định vị tôi',
+            onTap: onRecenter),
+      ],
+    );
+  }
+}
+
+class _FloatingAction extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  const _FloatingAction(
+      {required this.icon, required this.label, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: label,
+      child: Material(
+        color: AppColors.glassSurfaceLight,
+        shape: const CircleBorder(),
+        elevation: 3,
+        shadowColor: AppColors.ambientShadow,
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const CircleBorder(),
+          child: SizedBox(
+            width: AppTokens.minTouchTarget + 8,
+            height: AppTokens.minTouchTarget + 8,
+            child: Icon(icon, color: AppColors.accentBlue, size: 25),
+          ),
+        ),
+      ),
+    );
+  }
+}

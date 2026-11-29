@@ -14,7 +14,7 @@ class AppConstants {
   static const double defaultZoom = 16.8;
 
   // Cấu hình GPS
-  static const int gpsDistanceFilterMeters = 2;
+  static const int gpsDistanceFilterMeters = 5;
 
   // Cấu hình mạng Cloudflare Edge Server chính thức
   static const String defaultServerUrl = 'wss://jiromap.coongviec.workers.dev';

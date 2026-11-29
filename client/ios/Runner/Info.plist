@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>JiroMap</string>
+	<string>Jiro Map</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -15,7 +15,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>client</string>
+	<string>Jiro Map</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -52,8 +52,8 @@
 	<false/>
 	<!-- Location permissions -->
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>JiroMap cần quyền truy cập vị trí để hiển thị vị trí của bạn trên bản đồ và chia sẻ với bạn bè.</string>
+	<string>Jiro Map cần quyền truy cập vị trí để hiển thị vị trí của bạn trên bản đồ và chia sẻ với bạn bè.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>JiroMap cần quyền truy cập vị trí để hiển thị vị trí của bạn trên bản đồ và chia sẻ với bạn bè.</string>
+	<string>Jiro Map cần quyền truy cập vị trí để hiển thị vị trí của bạn trên bản đồ và chia sẻ với bạn bè.</string>
 </dict>
 </plist>

@@ -1,6 +1,6 @@
 # QUY CHUẨN KIẾN TRÚC & PHÁT TRIỂN (PROJECT RULES)
 
-Áp dụng cho toàn bộ dự án JiroMap / Bump Tracker (Client & Server). Mọi thay đổi mã nguồn phải tuân thủ nghiêm ngặt các nguyên tắc sau:
+Áp dụng cho toàn bộ dự án Jiro Map (Client & Server). Mọi thay đổi mã nguồn phải tuân thủ nghiêm ngặt các nguyên tắc sau:
 
 ---
 
@@ -23,7 +23,7 @@ lib/
 ├── core/
 │   ├── constants/
 │   │   ├── app_constants.dart     # URLs, Tile Server, timer intervals
-│   │   └── app_colors.dart        # Bảng màu UI phong cách Bump
+│   │   └── app_colors.dart        # Bảng màu UI phong cách Jiro
 │   └── utils/
 │       └── formatters.dart        # Quy đổi đơn vị (m/s -> km/h, format text)
 ├── models/

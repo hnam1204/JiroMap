@@ -1,11 +1,11 @@
 {
-    "name": "client",
-    "short_name": "client",
+    "name": "Jiro Map",
+    "short_name": "Jiro Map",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "Theo dõi vị trí và tốc độ theo thời gian thực.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

@@ -9,7 +9,17 @@ import '../core/utils/formatters.dart';
 class LocationService {
   StreamSubscription<Position>? _subscription;
 
-  Future<bool> checkAndRequestPermission() async {
+  Future<bool> hasPermission() async {
+    try {
+      final permission = await Geolocator.checkPermission();
+      return permission == LocationPermission.whileInUse ||
+          permission == LocationPermission.always;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> requestPermissionOnce() async {
     try {
       if (!kIsWeb) {
         final serviceEnabled = await Geolocator.isLocationServiceEnabled();
@@ -33,7 +43,11 @@ class LocationService {
   Future<Position?> getCurrentLocation() async {
     try {
       final last = await Geolocator.getLastKnownPosition();
-      if (last != null) return last;
+      if (last != null &&
+          DateTime.now().difference(last.timestamp).abs() <=
+              const Duration(minutes: 2)) {
+        return last;
+      }
 
       final pos = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
@@ -44,14 +58,17 @@ class LocationService {
       return pos;
     } catch (_) {}
 
-    // Fallback tự động lấy vị trí chính xác theo IP (dành cho Web & PC không có chip GPS)
+    // IP geolocation is only an approximate web/desktop fallback, never mobile GPS.
+    if (!kIsWeb) return null;
     return await getIpLocation();
   }
 
   Future<Position?> getIpLocation() async {
     // 1. Dò IP trực tiếp qua ipwho.is (HTTPS, độ chính xác cao)
     try {
-      final res = await http.get(Uri.parse('https://ipwho.is/')).timeout(const Duration(seconds: 4));
+      final res = await http
+          .get(Uri.parse('https://ipwho.is/'))
+          .timeout(const Duration(seconds: 4));
       if (res.statusCode == 200) {
         final json = jsonDecode(res.body);
         if (json['success'] == true) {
@@ -62,9 +79,11 @@ class LocationService {
       }
     } catch (_) {}
 
-    // 2. Dự phòng qua Cloudflare Edge của JiroMap
+    // 2. Dự phòng qua Cloudflare Edge của Jiro Map
     try {
-      final res = await http.get(Uri.parse('https://jiromap.coongviec.workers.dev/api/geo')).timeout(const Duration(seconds: 3));
+      final res = await http
+          .get(Uri.parse('https://jiromap.coongviec.workers.dev/api/geo'))
+          .timeout(const Duration(seconds: 3));
       if (res.statusCode == 200) {
         final json = jsonDecode(res.body);
         final lat = (json['latitude'] as num).toDouble();
@@ -97,12 +116,13 @@ class LocationService {
     _subscription?.cancel();
 
     const locationSettings = LocationSettings(
-      accuracy: LocationAccuracy.bestForNavigation,
+      accuracy: LocationAccuracy.high,
       distanceFilter: AppConstants.gpsDistanceFilterMeters,
     );
 
-    _subscription = Geolocator.getPositionStream(locationSettings: locationSettings)
-        .listen((Position position) {
+    _subscription =
+        Geolocator.getPositionStream(locationSettings: locationSettings)
+            .listen((Position position) {
       final speedKmh = Formatters.toKmh(position.speed);
       onUpdate(speedKmh, position);
     });

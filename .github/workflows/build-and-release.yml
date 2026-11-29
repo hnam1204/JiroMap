@@ -50,16 +50,16 @@ jobs:
       - name: Stage Android APK Artifact
         run: |
           if [ -f "client/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk" ]; then
-            cp client/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$GITHUB_WORKSPACE/JiroMap-${GITHUB_REF_NAME}.apk"
+            cp client/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$GITHUB_WORKSPACE/Jiro-Map-${GITHUB_REF_NAME}.apk"
           elif [ -f "client/build/app/outputs/flutter-apk/app-release.apk" ]; then
-            cp client/build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/JiroMap-${GITHUB_REF_NAME}.apk"
+            cp client/build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/Jiro-Map-${GITHUB_REF_NAME}.apk"
           fi
 
       - name: Upload Android Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: JiroMap-Android-APK
-          path: JiroMap-${{ github.ref_name }}.apk
+          name: Jiro-Map-Android-APK
+          path: Jiro-Map-${{ github.ref_name }}.apk
           retention-days: 7
 
   build-ios:
@@ -96,14 +96,14 @@ jobs:
           find Runner.app/Frameworks -type f -perm +111 -exec strip -S {} + 2>/dev/null || true
           mkdir -p Payload
           cp -r Runner.app Payload/
-          zip -9 -qr "$GITHUB_WORKSPACE/JiroMap-${GITHUB_REF_NAME}.ipa" Payload
+          zip -9 -qr "$GITHUB_WORKSPACE/Jiro-Map-${GITHUB_REF_NAME}.ipa" Payload
           cd ../../..
 
       - name: Upload iOS Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: JiroMap-iOS-IPA
-          path: JiroMap-${{ github.ref_name }}.ipa
+          name: Jiro-Map-iOS-IPA
+          path: Jiro-Map-${{ github.ref_name }}.ipa
           retention-days: 7
 
   publish-release:
@@ -118,29 +118,29 @@ jobs:
       - name: Download Android Artifact
         uses: actions/download-artifact@v4
         with:
-          name: JiroMap-Android-APK
+          name: Jiro-Map-Android-APK
           path: ./release-assets
 
       - name: Download iOS Artifact
         uses: actions/download-artifact@v4
         with:
-          name: JiroMap-iOS-IPA
+          name: Jiro-Map-iOS-IPA
           path: ./release-assets
 
       - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          name: "JiroMap Release ${{ github.ref_name }} (Android APK & iOS IPA)"
+          name: "Jiro Map Release ${{ github.ref_name }} (Android APK & iOS IPA)"
           body: |
-            # 🚀 JiroMap Mobile Release ${{ github.ref_name }}
+            # 🚀 Jiro Map Mobile Release ${{ github.ref_name }}
             
             Ứng dụng định vị và theo dõi tốc độ thời gian thực phong cách Bump / Zenly.
             
             ### 📦 Tải về trực tiếp (Direct Downloads):
-            - **Android (APK)**: [`JiroMap-${{ github.ref_name }}.apk`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/JiroMap-${{ github.ref_name }}.apk)
+            - **Android (APK)**: [`Jiro-Map-${{ github.ref_name }}.apk`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Jiro-Map-${{ github.ref_name }}.apk)
               - Cài đặt trực tiếp: Tải về điện thoại Android $\rightarrow$ Mở file $\rightarrow$ Cho phép cài đặt nguồn không xác định.
-            - **iOS (IPA Sideload)**: [`JiroMap-${{ github.ref_name }}.ipa`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/JiroMap-${{ github.ref_name }}.ipa)
+            - **iOS (IPA Sideload)**: [`Jiro-Map-${{ github.ref_name }}.ipa`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Jiro-Map-${{ github.ref_name }}.ipa)
               - Cài đặt không qua App Store bằng: **TrollStore**, **AltStore**, **Sideloadly**, hoặc **Scarlet**.
             
             ### ⚡ Tính năng nổi bật:
@@ -149,7 +149,7 @@ jobs:
             - Tọa độ GPS độ nhạy cao 2m, đo tốc độ $km/h$ thời gian thực.
             - Kết nối Cloudflare Edge Server độ trễ siêu thấp (< 50ms).
           files: |
-            ./release-assets/JiroMap-${{ github.ref_name }}.apk
-            ./release-assets/JiroMap-${{ github.ref_name }}.ipa
+            ./release-assets/Jiro-Map-${{ github.ref_name }}.apk
+            ./release-assets/Jiro-Map-${{ github.ref_name }}.ipa
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

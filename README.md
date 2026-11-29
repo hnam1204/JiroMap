@@ -1,6 +1,6 @@
 <div align="center">
 
-# ⚡ JiroMap (Bump Clone)
+# ⚡ Jiro Map
 ### Real-Time Social Telemetry & Live Speedometer Platform
 
 [![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
@@ -10,9 +10,9 @@
 [![Tests](https://img.shields.io/badge/Tests-20%2F20%20PASS%20(100%25)-brightgreen)](https://github.com/hnam1204/JiroMap)
 [![License](https://img.shields.io/badge/License-MIT-purple.svg)](LICENSE)
 
-*Ứng dụng theo dõi vị trí và tốc độ di chuyển ($km/h$) thời gian thực giữa bạn bè, lấy cảm hứng từ Zenly và Bump. Tối ưu hóa cực độ: **Chi phí bản đồ 0đ vĩnh viễn**, **độ trễ mạng < 70ms**, hỗ trợ đầy đủ **Android (APK)**, **iOS (IPA Sideload)** và **Trình duyệt Web**.*
+*Ứng dụng theo dõi vị trí và tốc độ di chuyển ($km/h$) thời gian thực giữa bạn bè, mang nhận diện độc lập của Jiro Map. Tối ưu hóa cực độ: **Chi phí bản đồ 0đ vĩnh viễn**, **độ trễ mạng < 70ms**, hỗ trợ đầy đủ **Android (APK)**, **iOS (IPA Sideload)** và **Trình duyệt Web**.*
 
-[🌐 Live Web Admin Dashboard](https://jiromap.coongviec.workers.dev/) • [📦 Tải bản phát hành](https://github.com/hnam1204/JiroMap/releases) • [📋 Quy chuẩn Kiến trúc](RULES.md)
+[🌐 Live Web Admin Dashboard](https://jiromap.coongviec.workers.dev/) • [📦 Tải bản phát hành](https://github.com/hnam1204/Jiro Map/releases) • [📋 Quy chuẩn Kiến trúc](RULES.md)
 
 </div>
 
@@ -23,7 +23,7 @@
 * 🗺️ **Bản đồ Google Maps Chính hãng ($0 chi phí)**: Sử dụng trực tiếp tile Google Maps Đường phố (Roadmap) và Google Maps Vệ tinh (Hybrid). Chi tiết 100% từng số nhà, ngõ ngách, địa danh tiếng Việt tại Việt Nam, render mượt mà trên nền MapLibre GPU.
 * ⚡ **Động học Tức thời (Live Telemetry)**: Thu thập GPS trực tiếp từ phần cứng, chuyển đổi $m/s \rightarrow km/h$, tự động kích hoạt trạng thái `⚡ ĐANG LÁI XE` khi tốc độ $\ge 15\text{ km/h}$.
 * 🎨 **Giao diện Gen Z Thương mại hóa**:
-  * Huy hiệu **BUMP 3D** đổ bóng gradient.
+  * Huy hiệu **JIRO 3D** đổ bóng gradient.
   * Viên thuốc kính mờ hiển thị **"🔒 Lượt xem hôm nay"**.
   * **Bottom Dock** nổi: Nút Trò chuyện tròn trung tâm, Scratch Map (Bản đồ sương mù), Địa điểm thân quen, và Nút định vị.
   * Thẻ bạn bè kính mờ (Glassmorphism) hiển thị avatar xe máy, % pin và tốc độ xe chạy.
@@ -61,7 +61,7 @@
 Dự án tuân thủ nghiêm ngặt nguyên tắc [RULES.md](RULES.md) (mỗi component một file độc lập, không vượt quá 150 dòng):
 
 ```
-JiroMap/
+Jiro Map/
 ├── client/                        # Ứng dụng Flutter (Android, iOS, Web)
 │   ├── lib/
 │   │   ├── main.dart              # Bootstrap ứng dụng, khởi tạo Theme
@@ -125,7 +125,7 @@ flutter build apk --release
 git tag v1.0.0
 git push origin main --tags
 ```
-Hệ thống **GitHub Actions** sẽ tự động dùng máy chủ macOS biên dịch và đưa file `app-release.ipa` vào mục [Releases](https://github.com/hnam1204/JiroMap/releases). Dùng **Sideloadly** hoặc **AltStore** để cài vào iPhone.
+Hệ thống **GitHub Actions** sẽ tự động dùng máy chủ macOS biên dịch và đưa file `app-release.ipa` vào mục [Releases](https://github.com/hnam1204/Jiro Map/releases). Dùng **Sideloadly** hoặc **AltStore** để cài vào iPhone.
 
 ---
 

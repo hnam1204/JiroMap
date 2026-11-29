@@ -17,20 +17,20 @@
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src * 'unsafe-inline' 'unsafe-eval' data: blob:; script-src * 'unsafe-inline' 'unsafe-eval' blob: https://unpkg.com; style-src * 'unsafe-inline' https://unpkg.com; font-src * data:; img-src * data: blob: https:; connect-src * wss: ws: https:;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://www.gstatic.com http://localhost:*; script-src-elem 'self' https://unpkg.com https://www.gstatic.com http://localhost:*; style-src 'self' 'unsafe-inline' https://unpkg.com; font-src 'self' data:; img-src 'self' data: blob: https:; connect-src 'self' https: wss: ws: http://localhost:*; worker-src 'self' blob:;">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="description" content="Jiro Map - theo dõi vị trí và tốc độ theo thời gian thực.">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="client">
+  <meta name="apple-mobile-web-app-title" content="Jiro Map">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>JiroMap Bump Tracker</title>
+  <title>Jiro Map</title>
   <link rel="manifest" href="manifest.json">
 
   <!-- MapLibre GL JS & CSS for Web support -->

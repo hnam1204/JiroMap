@@ -1,4 +1,4 @@
-# JiroMap Security Setup
+# Jiro Map Security Setup
 
 ## Required runtime secret
 

@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.bump.tracker.client"
+    namespace = "com.jiro.map.client"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -20,6 +20,7 @@ android {
     }
 
     defaultConfig {
+        // Keep the released application id so existing installs can update in place.
         applicationId = "com.bump.tracker.client"
         // MapLibre requires minSdk >= 21
         minSdk = flutter.minSdkVersion

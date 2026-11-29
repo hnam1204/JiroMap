@@ -24,17 +24,26 @@ class WebSocketService {
     _manualDisconnect = false;
 
     try {
-      _channel = WebSocketChannel.connect(Uri.parse(serverUrl));
+      final channel = WebSocketChannel.connect(Uri.parse(serverUrl));
+      _channel = channel;
 
       // Đăng ký ID
-      _channel!.sink.add(jsonEncode({'type': 'auth', 'token': AppConstants.accessToken}));
+      channel.sink
+          .add(jsonEncode({'type': 'auth', 'token': AppConstants.accessToken}));
 
-      _channel!.stream.listen(
+      channel.stream.listen(
         (message) {
+          if (generation != _connectionGeneration ||
+              !identical(_channel, channel)) {
+            return;
+          }
           try {
             final data = jsonDecode(message);
             if (data['type'] == 'authenticated') {
-              _channel!.sink.add(jsonEncode({'type': 'register', 'userId': myId}));
+              channel.sink
+                  .add(jsonEncode({'type': 'register', 'userId': myId}));
+            }
+            if (data['type'] == 'registered') {
               _isConnected = true;
               onConnectionChanged(true);
             }
@@ -43,11 +52,14 @@ class WebSocketService {
             }
           } catch (_) {}
         },
-        onError: (_) => _handleDisconnect(generation, serverUrl, myId, onConnectionChanged, onFriendUpdate),
-        onDone: () => _handleDisconnect(generation, serverUrl, myId, onConnectionChanged, onFriendUpdate),
+        onError: (_) => _handleDisconnect(
+            generation, serverUrl, myId, onConnectionChanged, onFriendUpdate),
+        onDone: () => _handleDisconnect(
+            generation, serverUrl, myId, onConnectionChanged, onFriendUpdate),
       );
     } catch (_) {
-      _handleDisconnect(generation, serverUrl, myId, onConnectionChanged, onFriendUpdate);
+      _handleDisconnect(
+          generation, serverUrl, myId, onConnectionChanged, onFriendUpdate);
     }
   }
 

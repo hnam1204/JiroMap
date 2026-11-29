@@ -1,4 +1,4 @@
-// JiroMap Cloudflare Edge: Web Admin Dashboard + WebSocket Server + REST API
+// Jiro Map Cloudflare Edge: Web Admin Dashboard + WebSocket Server + REST API
 const clients = new Map();
 const telemetryStore = new Map(); // Lưu telemetry mới nhất của các user
 const MAX_MESSAGE_BYTES = 16 * 1024;
@@ -129,7 +129,7 @@ export default {
     if (url.pathname === '/api/status') {
       return new Response(JSON.stringify({
         status: 'online',
-        service: 'JiroMap Edge Server',
+        service: 'Jiro Map Edge Server',
         colo: request.cf?.colo || 'EDGE',
         country: request.cf?.country || 'VN',
         activeSockets: clients.size,
@@ -161,7 +161,7 @@ export default {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>JiroMap - Cloudflare Edge Admin</title>
+  <title>Jiro Map - Cloudflare Edge Admin</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/maplibre-gl@latest/dist/maplibre-gl.js"></script>
   <link href="https://unpkg.com/maplibre-gl@latest/dist/maplibre-gl.css" rel="stylesheet" />
@@ -174,7 +174,7 @@ export default {
         <div class="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center font-bold text-white shadow-lg shadow-blue-500/30">J</div>
         <div>
           <h1 class="font-bold text-base tracking-wide flex items-center gap-2">
-            JiroMap Edge Admin
+            Jiro Map Edge Admin
             <span class="text-xs px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">LIVE</span>
           </h1>
           <p class="text-xs text-slate-400">Cloudflare Worker: jiromap.coongviec.workers.dev</p>

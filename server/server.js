@@ -25,4 +25,4 @@ wss.on('connection', (ws) => {
 
 setupHeartbeat(wss);
 
-console.log(`>>> JiroMap WebSocket Server running at port ${PORT}`);
+console.log(`>>> Jiro Map WebSocket Server running at port ${PORT}`);
