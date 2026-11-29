@@ -16,13 +16,11 @@ flutter build apk --release --dart-define=JIROMAP_ACCESS_TOKEN=$env:JIROMAP_ACCE
 flutter build ios --release --dart-define=JIROMAP_ACCESS_TOKEN=$env:JIROMAP_ACCESS_TOKEN
 ```
 
-GitHub Actions requires these secrets:
+GitHub Actions requires this secret:
 
 - `JIROMAP_ACCESS_TOKEN`
-- `ANDROID_KEYSTORE_BASE64`
-- `ANDROID_KEYSTORE_PASSWORD`
-- `ANDROID_KEY_ALIAS`
-- `ANDROID_KEY_PASSWORD`
+
+Android CI intentionally uses the Flutter debug signing key for test/sideload artifacts. No keystore file or Android signing secret is required.
 
 ## Important limitation
 

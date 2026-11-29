@@ -35,21 +35,13 @@ jobs:
           cd client
           flutter pub get
 
-      - name: Prepare protected release configuration
+      - name: Validate runtime token
         env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           JIROMAP_ACCESS_TOKEN: ${{ secrets.JIROMAP_ACCESS_TOKEN }}
         run: |
-          test -n "$ANDROID_KEYSTORE_BASE64"
           test -n "$JIROMAP_ACCESS_TOKEN"
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > client/android/upload-keystore.jks
 
       - name: Build Android Release APK
-        env:
-          JIROMAP_KEYSTORE_PATH: ${{ github.workspace }}/client/android/upload-keystore.jks
-          JIROMAP_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          JIROMAP_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          JIROMAP_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           cd client
           mkdir -p build/symbols
