@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import '../models/telemetry_data.dart';
-import '../core/constants/app_constants.dart';
 
 class WebSocketService {
   WebSocketChannel? _channel;
@@ -16,6 +15,7 @@ class WebSocketService {
   void connect({
     required String serverUrl,
     required String myId,
+    required String sessionToken,
     required Function(bool connected) onConnectionChanged,
     required Function(TelemetryData data) onFriendUpdate,
   }) {
@@ -28,8 +28,7 @@ class WebSocketService {
       _channel = channel;
 
       // Đăng ký ID
-      channel.sink
-          .add(jsonEncode({'type': 'auth', 'token': AppConstants.accessToken}));
+      channel.sink.add(jsonEncode({'type': 'auth', 'token': sessionToken}));
 
       channel.stream.listen(
         (message) {
@@ -52,14 +51,14 @@ class WebSocketService {
             }
           } catch (_) {}
         },
-        onError: (_) => _handleDisconnect(
-            generation, serverUrl, myId, onConnectionChanged, onFriendUpdate),
-        onDone: () => _handleDisconnect(
-            generation, serverUrl, myId, onConnectionChanged, onFriendUpdate),
+        onError: (_) => _handleDisconnect(generation, serverUrl, myId,
+            sessionToken, onConnectionChanged, onFriendUpdate),
+        onDone: () => _handleDisconnect(generation, serverUrl, myId,
+            sessionToken, onConnectionChanged, onFriendUpdate),
       );
     } catch (_) {
-      _handleDisconnect(
-          generation, serverUrl, myId, onConnectionChanged, onFriendUpdate);
+      _handleDisconnect(generation, serverUrl, myId, sessionToken,
+          onConnectionChanged, onFriendUpdate);
     }
   }
 
@@ -73,6 +72,7 @@ class WebSocketService {
     int generation,
     String serverUrl,
     String myId,
+    String sessionToken,
     Function(bool) onConnectionChanged,
     Function(TelemetryData) onFriendUpdate,
   ) {
@@ -85,6 +85,7 @@ class WebSocketService {
       connect(
         serverUrl: serverUrl,
         myId: myId,
+        sessionToken: sessionToken,
         onConnectionChanged: onConnectionChanged,
         onFriendUpdate: onFriendUpdate,
       );

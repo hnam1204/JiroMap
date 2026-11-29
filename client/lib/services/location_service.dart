@@ -9,9 +9,30 @@ import '../core/utils/formatters.dart';
 class LocationService {
   StreamSubscription<Position>? _subscription;
 
+  Future<LocationPermission> permissionStatus() async {
+    try {
+      return await Geolocator.checkPermission();
+    } catch (_) {
+      return LocationPermission.denied;
+    }
+  }
+
+  Future<bool> serviceEnabled() async {
+    if (kIsWeb) return true;
+    try {
+      return await Geolocator.isLocationServiceEnabled();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> openPermissionSettings() => Geolocator.openAppSettings();
+
+  Future<bool> openLocationSettings() => Geolocator.openLocationSettings();
+
   Future<bool> hasPermission() async {
     try {
-      final permission = await Geolocator.checkPermission();
+      final permission = await permissionStatus();
       return permission == LocationPermission.whileInUse ||
           permission == LocationPermission.always;
     } catch (_) {

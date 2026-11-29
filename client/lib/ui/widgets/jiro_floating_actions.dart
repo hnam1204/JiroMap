@@ -18,9 +18,9 @@ class JiroFloatingActions extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         _FloatingAction(
-            icon: Icons.search_rounded, label: 'Tìm kiếm', onTap: onSearch),
+            icon: Icons.search_outlined, label: 'Tìm kiếm', onTap: onSearch),
         _FloatingAction(
-            icon: Icons.my_location_rounded,
+            icon: Icons.my_location_outlined,
             label: 'Định vị tôi',
             onTap: onRecenter),
       ],

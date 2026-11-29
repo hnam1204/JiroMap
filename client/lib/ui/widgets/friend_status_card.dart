@@ -16,7 +16,9 @@ class FriendStatusCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isMoving = data.speed >= 10.0;
-    final initials = data.userId.length >= 2 ? data.userId.substring(0, 2).toUpperCase() : 'FR';
+    final initials = data.userId.length >= 2
+        ? data.userId.substring(0, 2).toUpperCase()
+        : 'FR';
 
     return InkWell(
       onTap: onTap,
@@ -48,7 +50,10 @@ class FriendStatusCard extends StatelessWidget {
               child: Center(
                 child: Text(
                   initials,
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11),
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 11),
                 ),
               ),
             ),
@@ -62,17 +67,22 @@ class FriendStatusCard extends StatelessWidget {
                   children: [
                     Text(
                       data.userId,
-                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: AppColors.textDark),
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 12,
+                          color: AppColors.textDark),
                     ),
                     const SizedBox(width: 5),
-                    const Icon(Icons.bolt_rounded, size: 12, color: AppColors.emeraldPulse),
+                    const Icon(Icons.speed_outlined,
+                        size: 13, color: AppColors.emeraldPulse),
                   ],
                 ),
                 const SizedBox(height: 1),
                 Text(
                   Formatters.formatSpeed(data.speed),
                   style: TextStyle(
-                    color: isMoving ? AppColors.accentBlue : AppColors.textMuted,
+                    color:
+                        isMoving ? AppColors.accentBlue : AppColors.textMuted,
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
                   ),

@@ -4,6 +4,7 @@ async function testCloudflareLive() {
   console.log('=== BẮT ĐẦU KIỂM TRA LIVE CLOUDFLARE WORKER ===\n');
   const HTTP_URL = 'https://jiromap.coongviec.workers.dev/';
   const WSS_URL = 'wss://jiromap.coongviec.workers.dev/';
+  const SESSION_URL = `${HTTP_URL}api/session`;
 
   // 1. Kiểm tra HTTP Healthcheck & TLS
   console.log('[1] Kiểm tra HTTP Endpoint & Chứng chỉ SSL...');
@@ -37,17 +38,25 @@ async function testCloudflareLive() {
   });
 
   try {
+    const createSession = async (name) => {
+      const response = await fetch(SESSION_URL, { method: 'POST' });
+      const contentType = response.headers.get('content-type') || '';
+      if (!response.ok || !contentType.includes('application/json')) {
+        throw new Error(`${name} session failed: ${response.status} ${contentType}`);
+      }
+      return response.json();
+    };
+    const sessionA = await createSession('A');
+    const sessionB = await createSession('B');
     const clientA = await connectWs('Máy A (User: Nam)');
     const clientB = await connectWs('Máy B (User: Tuấn)');
 
-    // Đăng ký ID
-    const token = process.env.JIROMAP_ACCESS_TOKEN;
-    if (!token) throw new Error('Set JIROMAP_ACCESS_TOKEN for live test');
-    clientA.send(JSON.stringify({ type: 'auth', token }));
-    clientB.send(JSON.stringify({ type: 'auth', token }));
+    // Mỗi thiết bị dùng session riêng do server cấp.
+    clientA.send(JSON.stringify({ type: 'auth', token: sessionA.token }));
+    clientB.send(JSON.stringify({ type: 'auth', token: sessionB.token }));
     await new Promise((r) => setTimeout(r, 100));
-    clientA.send(JSON.stringify({ type: 'register', userId: 'nam' }));
-    clientB.send(JSON.stringify({ type: 'register', userId: 'tuan' }));
+    clientA.send(JSON.stringify({ type: 'register', userId: sessionA.userId }));
+    clientB.send(JSON.stringify({ type: 'register', userId: sessionB.userId }));
 
     await new Promise((r) => setTimeout(r, 100));
 
@@ -64,8 +73,8 @@ async function testCloudflareLive() {
     const sendTime = performance.now();
     clientA.send(JSON.stringify({
       type: 'location',
-      targetId: 'tuan',
-      userId: 'nam',
+      targetId: sessionB.userId,
+      userId: sessionA.userId,
       lat: 10.776889,
       lng: 106.700806,
       speed: 52.8,
@@ -85,7 +94,7 @@ async function testCloudflareLive() {
     console.log(`     - Góc hướng: ${received.heading}°`);
     console.log(`     - Mức Pin: ${received.battery}%`);
 
-    if (received.speed === 52.8 && received.userId === 'nam') {
+    if (received.speed === 52.8 && received.userId === sessionA.userId) {
       console.log('\n=> KẾT LUẬN: ĐƯỜNG TRUYỀN LIVE HOẠT ĐỘNG HOÀN HẢO 100%');
     }
 

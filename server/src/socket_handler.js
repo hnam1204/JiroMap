@@ -1,6 +1,7 @@
 const clientManager = require('./client_manager');
-const { ACCESS_TOKEN, ALLOW_INSECURE_LOCAL } = require('./config');
+const { ALLOW_INSECURE_LOCAL } = require('./config');
 const { isValidUserId, normalizeTelemetry, parseMessage } = require('./protocol');
+const { verifySession } = require('./session');
 
 function handleSocketMessage(ws, message, currentContext) {
   const now = Date.now();
@@ -16,8 +17,12 @@ function handleSocketMessage(ws, message, currentContext) {
   if (!data) return;
 
   if (data.type === 'auth') {
-    if ((ACCESS_TOKEN && data.token === ACCESS_TOKEN) || (!ACCESS_TOKEN && ALLOW_INSECURE_LOCAL)) {
+    if (currentContext.authenticated) return;
+    const localAuth = ALLOW_INSECURE_LOCAL && data.token === 'test-token';
+    const session = localAuth ? null : verifySession(data.token);
+    if (session || localAuth) {
       currentContext.authenticated = true;
+      currentContext.sessionUserId = session?.userId ?? null;
       ws.send(JSON.stringify({ type: 'authenticated' }));
     } else {
       ws.close(1008, 'Authentication required');
@@ -28,6 +33,8 @@ function handleSocketMessage(ws, message, currentContext) {
   if (!currentContext.authenticated || !isValidUserId(data.userId)) return;
 
   if (data.type === 'register') {
+    if (currentContext.userId) return;
+    if (currentContext.sessionUserId && data.userId !== currentContext.sessionUserId) return;
     currentContext.userId = data.userId;
     clientManager.register(data.userId, ws);
     ws.send(JSON.stringify({ type: 'registered', userId: data.userId }));

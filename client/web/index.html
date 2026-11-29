@@ -36,6 +36,12 @@
   <!-- MapLibre GL JS & CSS for Web support -->
   <script src="https://unpkg.com/maplibre-gl@latest/dist/maplibre-gl.js"></script>
   <link href="https://unpkg.com/maplibre-gl@latest/dist/maplibre-gl.css" rel="stylesheet" />
+  <style>
+    /* The app exposes recentering through its own control, not MapLibre compass UI. */
+    .maplibregl-ctrl-compass {
+      display: none !important;
+    }
+  </style>
 </head>
 <body>
   <!--

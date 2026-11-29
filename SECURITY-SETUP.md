@@ -2,30 +2,32 @@
 
 ## Required runtime secret
 
-Set the same high-entropy value in the Node server and Cloudflare Worker:
+Set the same high-entropy value in the Node server and Cloudflare Worker. This
+secret signs per-device session credentials; it is never shipped in the app:
 
 ```powershell
-$env:JIROMAP_ACCESS_TOKEN = '<random-secret>'
-wrangler secret put JIROMAP_ACCESS_TOKEN
+$env:JIROMAP_SESSION_SECRET = '<random-high-entropy-secret>'
+wrangler secret put JIROMAP_SESSION_SECRET
 ```
 
-The mobile release must receive the token at build time. Never commit it:
-
-```powershell
-flutter build apk --release --dart-define=JIROMAP_ACCESS_TOKEN=$env:JIROMAP_ACCESS_TOKEN
-flutter build ios --release --dart-define=JIROMAP_ACCESS_TOKEN=$env:JIROMAP_ACCESS_TOKEN
-```
-
-GitHub Actions requires this secret:
-
-- `JIROMAP_ACCESS_TOKEN`
+The mobile app obtains a short-lived identity session from `POST /api/session`
+and stores the returned token in the platform secure storage. No access token
+or server secret is passed through `--dart-define`.
 
 Android CI intentionally uses the Flutter debug signing key for test/sideload artifacts. No keystore file or Android signing secret is required.
 
-## Important limitation
+## Session and authorization boundary
 
-The shared access token protects the deployment boundary but is not per-user identity. A production release still needs a real account/session service that issues short-lived user tokens and authorizes friend relationships server-side. Rotate the shared token if an APK is distributed publicly.
+The session proves device identity for realtime delivery. It does not replace
+account authentication or server-side friend authorization. Before enabling
+cross-account sharing, add an account service and enforce relationship checks
+on the server; do not trust a client-supplied `targetId` as authorization.
+
+For local socket tests only, set `JIROMAP_ALLOW_INSECURE_LOCAL=true`. Never set
+that flag in a deployed environment.
 
 ## Admin dashboard
 
-Open the dashboard, enter the admin token in the password field, then click `Làm mới`. The token is sent only in the `Authorization` header and is not stored in browser storage.
+The admin dashboard's `/api/telemetry` endpoint remains protected by a separate
+admin credential (`JIROMAP_ACCESS_TOKEN`). Enter it in the password field; it
+is sent only in the `Authorization` header and is not stored in browser storage.

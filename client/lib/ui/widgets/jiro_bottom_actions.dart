@@ -17,40 +17,24 @@ class JiroBottomActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-      decoration: BoxDecoration(
-        color: AppColors.glassSurfaceLight,
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: AppColors.glassBorderLight),
-        boxShadow: const [
-          BoxShadow(
-              color: AppColors.ambientShadow,
-              blurRadius: 20,
-              offset: Offset(0, 6)),
-        ],
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          _BottomAction(
-              icon: Icons.explore_outlined, label: 'Khám phá', onTap: onPlaces),
-          _BottomAction(
-            icon: Icons.chat_bubble_rounded,
-            label: 'Trò chuyện',
-            emphasized: true,
-            onTap: () {
-              HapticFeedback.mediumImpact();
-              onChat();
-            },
-          ),
-          _BottomAction(
-              icon: Icons.people_alt_rounded,
-              label: 'Bạn bè',
-              onTap: onFriends),
-        ],
-      ),
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        _BottomAction(
+            icon: Icons.map_outlined, label: 'Khám phá', onTap: onPlaces),
+        _BottomAction(
+          icon: Icons.chat_bubble_outline_rounded,
+          label: 'Trò chuyện',
+          emphasized: true,
+          onTap: () {
+            HapticFeedback.mediumImpact();
+            onChat();
+          },
+        ),
+        _BottomAction(
+            icon: Icons.groups_outlined, label: 'Bạn bè', onTap: onFriends),
+      ],
     );
   }
 }
@@ -118,6 +102,12 @@ class _BottomAction extends StatelessWidget {
                   color: AppTokens.textSecondary,
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
+                  shadows: [
+                    Shadow(
+                      color: Colors.white,
+                      blurRadius: 4,
+                    ),
+                  ],
                 ),
               ),
             ],

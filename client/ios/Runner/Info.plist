@@ -53,7 +53,5 @@
 	<!-- Location permissions -->
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Jiro Map cần quyền truy cập vị trí để hiển thị vị trí của bạn trên bản đồ và chia sẻ với bạn bè.</string>
-	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Jiro Map cần quyền truy cập vị trí để hiển thị vị trí của bạn trên bản đồ và chia sẻ với bạn bè.</string>
 </dict>
 </plist>

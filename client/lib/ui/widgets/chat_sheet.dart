@@ -6,7 +6,8 @@ class QuickAction {
   final IconData icon;
   final String message;
 
-  const QuickAction({required this.label, required this.icon, required this.message});
+  const QuickAction(
+      {required this.label, required this.icon, required this.message});
 }
 
 class ChatSheet extends StatefulWidget {
@@ -29,10 +30,22 @@ class _ChatSheetState extends State<ChatSheet> {
   final TextEditingController _msgController = TextEditingController();
 
   final List<QuickAction> _quickActions = const [
-    QuickAction(label: 'Đang tới nơi', icon: Icons.near_me_outlined, message: 'Tôi đang trên đường tới nơi.'),
-    QuickAction(label: 'Chờ chút nhé', icon: Icons.timer_outlined, message: 'Chờ tôi khoảng vài phút nhé.'),
-    QuickAction(label: 'Vị trí hiện tại', icon: Icons.share_location_outlined, message: 'Đã cập nhật vị trí trực tiếp trên bản đồ.'),
-    QuickAction(label: 'Lái xe an toàn', icon: Icons.shield_outlined, message: 'Đường đông, giữ khoảng cách an toàn nhé.'),
+    QuickAction(
+        label: 'Đang tới nơi',
+        icon: Icons.route_outlined,
+        message: 'Tôi đang trên đường tới nơi.'),
+    QuickAction(
+        label: 'Chờ chút nhé',
+        icon: Icons.schedule_outlined,
+        message: 'Chờ tôi khoảng vài phút nhé.'),
+    QuickAction(
+        label: 'Vị trí hiện tại',
+        icon: Icons.location_on_outlined,
+        message: 'Đã cập nhật vị trí trực tiếp trên bản đồ.'),
+    QuickAction(
+        label: 'Lái xe an toàn',
+        icon: Icons.shield_outlined,
+        message: 'Đường đông, giữ khoảng cách an toàn nhé.'),
   ];
 
   @override
@@ -96,12 +109,16 @@ class _ChatSheetState extends State<ChatSheet> {
                     const SizedBox(width: 8),
                     Text(
                       'Tín hiệu tới ${widget.friendName}',
-                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: AppColors.textDark),
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13,
+                          color: AppColors.textDark),
                     ),
                   ],
                 ),
                 IconButton(
-                  icon: const Icon(Icons.close_rounded, size: 18, color: AppColors.textMuted),
+                  icon: const Icon(Icons.close_rounded,
+                      size: 18, color: AppColors.textMuted),
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(),
                   onPressed: () => Navigator.pop(context),
@@ -122,7 +139,8 @@ class _ChatSheetState extends State<ChatSheet> {
                       },
                       borderRadius: BorderRadius.circular(16),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 7),
                         decoration: BoxDecoration(
                           color: const Color(0xFFF1F5F9),
                           borderRadius: BorderRadius.circular(16),
@@ -131,11 +149,15 @@ class _ChatSheetState extends State<ChatSheet> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(action.icon, size: 13, color: AppColors.textDark),
+                            Icon(action.icon,
+                                size: 13, color: AppColors.textDark),
                             const SizedBox(width: 5),
                             Text(
                               action.label,
-                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textDark),
+                              style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textDark),
                             ),
                           ],
                         ),
@@ -154,10 +176,12 @@ class _ChatSheetState extends State<ChatSheet> {
                     style: const TextStyle(fontSize: 13),
                     decoration: InputDecoration(
                       hintText: 'Nhập tin nhắn nhanh...',
-                      hintStyle: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                      hintStyle: const TextStyle(
+                          fontSize: 12, color: AppColors.textMuted),
                       filled: true,
                       fillColor: const Color(0xFFF8FAFC),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 10),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(20),
                         borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
@@ -177,7 +201,7 @@ class _ChatSheetState extends State<ChatSheet> {
                     shape: const CircleBorder(),
                     padding: const EdgeInsets.all(10),
                   ),
-                  icon: const Icon(Icons.near_me_rounded, size: 16),
+                  icon: const Icon(Icons.send_outlined, size: 16),
                   onPressed: () {
                     final text = _msgController.text.trim();
                     if (text.isNotEmpty) {

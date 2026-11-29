@@ -31,7 +31,7 @@ class JiroTopBar extends StatelessWidget {
             _BrandPill(),
             const Spacer(),
             _RoundAction(
-              icon: Icons.notifications_none_rounded,
+              icon: Icons.notifications_outlined,
               label: 'Thông báo',
               onTap: onNotifications,
             ),

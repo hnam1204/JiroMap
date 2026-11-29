@@ -35,17 +35,11 @@ jobs:
           cd client
           flutter pub get
 
-      - name: Validate runtime token
-        env:
-          JIROMAP_ACCESS_TOKEN: ${{ secrets.JIROMAP_ACCESS_TOKEN }}
-        run: |
-          test -n "$JIROMAP_ACCESS_TOKEN"
-
       - name: Build Android Release APK
         run: |
           cd client
           mkdir -p build/symbols
-          flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols --android-skip-build-dependency-validation --dart-define=JIROMAP_ACCESS_TOKEN=${{ secrets.JIROMAP_ACCESS_TOKEN }}
+          flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols --android-skip-build-dependency-validation
 
       - name: Stage Android APK Artifact
         run: |
@@ -79,14 +73,11 @@ jobs:
         run: |
           cd client
           flutter pub get
-      - name: Validate release token
-        run: test -n "${{ secrets.JIROMAP_ACCESS_TOKEN }}"
-
       - name: Build iOS Release (Unsigned)
         run: |
           cd client
           mkdir -p build/symbols
-          flutter build ios --release --no-codesign --obfuscate --split-debug-info=build/symbols --dart-define=JIROMAP_ACCESS_TOKEN=${{ secrets.JIROMAP_ACCESS_TOKEN }}
+          flutter build ios --release --no-codesign --obfuscate --split-debug-info=build/symbols
 
       - name: Package IPA from Payload
         run: |

@@ -10,11 +10,72 @@ const authorized = (request, env) => {
 };
 const jsonHeaders = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
 const TELEMETRY_TTL_MS = 2 * 60 * 1000;
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+const base64UrlEncode = (value) => btoa(value)
+  .replace(/\+/g, '-')
+  .replace(/\//g, '_')
+  .replace(/=+$/, '');
+
+const base64UrlDecode = (value) => {
+  const standard = value.replace(/-/g, '+').replace(/_/g, '/');
+  return atob(standard + '='.repeat((4 - (standard.length % 4)) % 4));
+};
+
+async function signSession(body, secret) {
+  const key = await crypto.subtle.importKey(
+    'raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'],
+  );
+  const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(body));
+  return base64UrlEncode(String.fromCharCode(...new Uint8Array(signature)));
+}
+
+async function createSession(secret) {
+  if (!secret) return null;
+  const payload = { sub: `u_${crypto.randomUUID().replaceAll('-', '')}`, exp: Date.now() + SESSION_TTL_MS };
+  const body = base64UrlEncode(JSON.stringify(payload));
+  return { token: `${body}.${await signSession(body, secret)}`, userId: payload.sub, expiresAt: new Date(payload.exp).toISOString() };
+}
+
+async function verifySession(token, secret) {
+  if (!secret || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [body, signature] = parts;
+  if (!body || !signature) return null;
+  const expected = await signSession(body, secret);
+  if (signature.length !== expected.length) return null;
+  let different = 0;
+  for (let i = 0; i < signature.length; i++) different |= signature.charCodeAt(i) ^ expected.charCodeAt(i);
+  if (different !== 0) return null;
+  try {
+    const payload = JSON.parse(base64UrlDecode(body));
+    return payload.sub && payload.exp > Date.now() ? { userId: payload.sub } : null;
+  } catch (_) { return null; }
+}
 
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const upgradeHeader = request.headers.get('Upgrade');
+
+    if (request.method === 'OPTIONS') {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          ...jsonHeaders,
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Methods': 'POST, OPTIONS',
+          'Access-Control-Allow-Headers': 'Content-Type',
+        },
+      });
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/session') {
+      const session = await createSession(env.JIROMAP_SESSION_SECRET);
+      if (!session) return new Response(JSON.stringify({ error: 'Session service unavailable' }), { status: 503, headers: jsonHeaders });
+      return new Response(JSON.stringify(session), { headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' } });
+    }
 
     // ========================================================
     // 1. WEBSOCKET ROUTE: Dành cho Mobile App
@@ -29,7 +90,7 @@ export default {
       let windowStartedAt = Date.now();
       let messageCount = 0;
 
-      server.addEventListener('message', (event) => {
+      server.addEventListener('message', async (event) => {
         try {
           if (new TextEncoder().encode(event.data).byteLength > MAX_MESSAGE_BYTES) {
             server.close(1009, 'Message too large');
@@ -47,7 +108,10 @@ export default {
           }
 
           if (data.type === 'auth') {
-            authenticated = Boolean(env.JIROMAP_ACCESS_TOKEN && data.token === env.JIROMAP_ACCESS_TOKEN);
+            if (authenticated) return;
+            const session = await verifySession(data.token, env.JIROMAP_SESSION_SECRET);
+            authenticated = Boolean(session);
+            if (session) currentUserId = session.userId;
             if (authenticated) server.send(JSON.stringify({ type: 'authenticated' }));
             else server.close(1008, 'Authentication required');
             return;
@@ -56,6 +120,8 @@ export default {
           if (!authenticated || !isUserId(data.userId)) return;
 
           if (data.type === 'register') {
+            if (currentUserId && clients.get(currentUserId) === server) return;
+            if (currentUserId && data.userId !== currentUserId) return;
             currentUserId = data.userId;
             clients.set(currentUserId, server);
             server.send(JSON.stringify({ type: 'registered', userId: currentUserId }));

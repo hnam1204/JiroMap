@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../services/location_service.dart';
+import '../../services/notification_permission_service.dart';
 import 'map_screen.dart';
 
 class StartupScreen extends StatefulWidget {
@@ -14,6 +16,7 @@ class StartupScreen extends StatefulWidget {
 
 class _StartupScreenState extends State<StartupScreen> {
   static const _permissionAskedKey = 'location_permission_prompted';
+  static const _notificationAskedKey = 'notification_permission_prompted';
   bool _busy = true;
 
   @override
@@ -41,7 +44,15 @@ class _StartupScreenState extends State<StartupScreen> {
     if (requestPermission) {
       await LocationService().requestPermissionOnce();
     }
+    await _requestNotificationOnce(preferences);
     if (mounted) _openMap();
+  }
+
+  Future<void> _requestNotificationOnce(SharedPreferences preferences) async {
+    if (preferences.getBool(_notificationAskedKey) ?? false) return;
+    // Persist before the OS/browser prompt so repeated launches never prompt twice.
+    await preferences.setBool(_notificationAskedKey, true);
+    await NotificationPermissionService().request();
   }
 
   void _openMap() {
@@ -134,11 +145,57 @@ class _BrandSplash extends StatelessWidget {
   }
 }
 
-class _PermissionIntro extends StatelessWidget {
+class _PermissionIntro extends StatefulWidget {
   final VoidCallback onAllow;
   final VoidCallback onSkip;
 
   const _PermissionIntro({required this.onAllow, required this.onSkip});
+
+  @override
+  State<_PermissionIntro> createState() => _PermissionIntroState();
+}
+
+class _PermissionIntroState extends State<_PermissionIntro> {
+  final LocationService _locationService = LocationService();
+  LocationPermission _permission = LocationPermission.denied;
+  bool _locationEnabled = true;
+  NotificationPermissionState _notificationPermission =
+      NotificationPermissionState.denied;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPermissionState();
+  }
+
+  Future<void> _loadPermissionState() async {
+    final permission = await _locationService.permissionStatus();
+    final enabled = await _locationService.serviceEnabled();
+    final notificationPermission =
+        await NotificationPermissionService().status();
+    if (!mounted) return;
+    setState(() {
+      _permission = permission;
+      _locationEnabled = enabled;
+      _notificationPermission = notificationPermission;
+    });
+  }
+
+  Future<void> _handleLocationTap() async {
+    if (_permission == LocationPermission.deniedForever) {
+      await _locationService.openPermissionSettings();
+      return;
+    }
+    if (!_locationEnabled) {
+      await _locationService.openLocationSettings();
+      return;
+    }
+    widget.onAllow();
+  }
+
+  bool get _locationGranted =>
+      _permission == LocationPermission.whileInUse ||
+      _permission == LocationPermission.always;
 
   @override
   Widget build(BuildContext context) {
@@ -154,103 +211,96 @@ class _PermissionIntro extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    children: [
-                      const _BrandIcon(size: 34),
-                      const SizedBox(width: 10),
-                      const Text('JIRO MAP',
-                          style: TextStyle(
-                              color: AppTokens.textPrimary,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 1.5)),
-                      const Spacer(),
-                      Text('BƯỚC 1 / 1',
-                          style: TextStyle(
-                              color: AppColors.textMuted,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.8)),
-                    ],
-                  ),
-                  const SizedBox(height: 26),
-                  Container(
-                    height: constraints.maxWidth < 360 ? 190 : 220,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(28),
-                      gradient: const LinearGradient(
-                          colors: [Color(0xFF0B1B38), Color(0xFF164B83)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight),
-                      boxShadow: const [
-                        BoxShadow(
-                            color: Color(0x220B1B38),
-                            blurRadius: 24,
-                            offset: Offset(0, 12))
-                      ],
-                    ),
-                    child: Stack(
-                      children: [
-                        Positioned.fill(
-                            child: CustomPaint(painter: _MapPreviewPainter())),
-                        Positioned(
-                            top: 18,
-                            left: 18,
-                            child: _HeroBadge(
-                                icon: Icons.radar_rounded,
-                                text: 'LIVE LOCATION')),
-                        const Positioned(
-                            right: 30, bottom: 34, child: _MapPin()),
-                        Positioned(
-                            left: 22,
-                            bottom: 20,
-                            child: Text(
-                                'Cùng một bản đồ.\nGần nhau hơn mỗi ngày.',
-                                style: TextStyle(
-                                    color: Colors.white.withValues(alpha: 0.92),
-                                    fontSize: 16,
-                                    height: 1.2,
-                                    fontWeight: FontWeight.w800))),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 28),
-                  const Text('Biết người thân đang ở đâu.',
+                  Row(children: [
+                    const _BrandIcon(size: 34),
+                    const SizedBox(width: 10),
+                    const Text('JIRO MAP',
+                        style: TextStyle(
+                            color: AppTokens.textPrimary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1.5)),
+                  ]),
+                  const SizedBox(height: 34),
+                  const Text('Jiro Map cần một số quyền',
                       style: TextStyle(
                           color: AppTokens.textPrimary,
-                          fontSize: 28,
-                          height: 1.08,
+                          fontSize: 27,
+                          height: 1.1,
                           fontWeight: FontWeight.w900,
-                          letterSpacing: -0.6)),
-                  const SizedBox(height: 10),
+                          letterSpacing: -0.5)),
+                  const SizedBox(height: 12),
                   const Text(
-                      'Jiro Map giúp bạn chia sẻ vị trí theo thời gian thực với những người bạn tin cậy — rõ ràng, nhẹ nhàng và chủ động.',
+                      'Bạn luôn kiểm soát quyền truy cập. Jiro Map chỉ xin quyền khi tính năng thực sự cần.',
                       style: TextStyle(
                           color: AppColors.textMuted,
                           fontSize: 15,
                           height: 1.45)),
-                  const SizedBox(height: 22),
-                  const _FeatureRow(
-                      icon: Icons.near_me_rounded,
-                      title: 'Định vị chính xác',
-                      detail: 'Xem vị trí của bạn ngay trên bản đồ.'),
+                  const SizedBox(height: 26),
+                  _PermissionRow(
+                    icon: Icons.near_me_rounded,
+                    title: 'Vị trí',
+                    detail: _locationGranted
+                        ? 'Đã sẵn sàng hiển thị vị trí của bạn.'
+                        : _permission == LocationPermission.deniedForever
+                            ? 'Đã bị từ chối. Mở Cài đặt để bật lại.'
+                            : 'Để hiển thị vị trí của bạn trên bản đồ.',
+                    state: _locationGranted
+                        ? 'Đã bật'
+                        : !_locationEnabled
+                            ? 'GPS đang tắt'
+                            : 'Cần bật',
+                    active: _locationGranted,
+                    onTap: _handleLocationTap,
+                  ),
                   const SizedBox(height: 12),
-                  const _FeatureRow(
-                      icon: Icons.people_alt_rounded,
-                      title: 'Chia sẻ có kiểm soát',
-                      detail: 'Chỉ kết nối với người bạn chọn.'),
+                  _PermissionRow(
+                    icon: Icons.notifications_none_rounded,
+                    title: 'Thông báo',
+                    detail: _notificationPermission ==
+                            NotificationPermissionState.granted
+                        ? 'Đã sẵn sàng nhận lời mời và cập nhật.'
+                        : 'Cho phép Jiro Map gửi lời mời và cập nhật quan trọng.',
+                    state: _notificationPermission ==
+                            NotificationPermissionState.granted
+                        ? 'Đã bật'
+                        : _notificationPermission ==
+                                NotificationPermissionState.permanentlyDenied
+                            ? 'Bật trong Cài đặt'
+                            : 'Sẽ hỏi ngay',
+                    active: _notificationPermission ==
+                        NotificationPermissionState.granted,
+                    onTap: () async {
+                      final result =
+                          await NotificationPermissionService().request();
+                      if (mounted) {
+                        setState(() => _notificationPermission = result);
+                      }
+                    },
+                  ),
                   const SizedBox(height: 12),
-                  const _FeatureRow(
-                      icon: Icons.lock_outline_rounded,
-                      title: 'Bạn luôn làm chủ',
-                      detail: 'Quyền vị trí thuộc về bạn và thiết bị của bạn.'),
+                  const _PermissionRow(
+                    icon: Icons.contacts_outlined,
+                    title: 'Danh bạ',
+                    detail: 'Chỉ hỏi khi bạn chủ động chọn mời bạn bè.',
+                    state: 'Chưa cần',
+                    active: false,
+                  ),
+                  const SizedBox(height: 12),
+                  const _PermissionRow(
+                    icon: Icons.public_rounded,
+                    title: 'Vị trí nền',
+                    detail: 'Chỉ dùng khi Jiro Map có theo dõi nền thực sự.',
+                    state: 'Chưa cần',
+                    active: false,
+                  ),
                   const SizedBox(height: 24),
                   const _PrivacyNote(),
                   const SizedBox(height: 24),
                   SizedBox(
                       width: double.infinity,
                       child: ElevatedButton.icon(
-                          onPressed: onAllow,
+                          onPressed: _handleLocationTap,
                           icon: const Icon(Icons.my_location_rounded, size: 19),
                           label: const Text('Bật vị trí để bắt đầu',
                               style: TextStyle(fontWeight: FontWeight.w800)),
@@ -263,7 +313,7 @@ class _PermissionIntro extends StatelessWidget {
                               elevation: 0))),
                   const SizedBox(height: 4),
                   TextButton(
-                      onPressed: onSkip,
+                      onPressed: widget.onSkip,
                       child: const Text('Tiếp tục không bật vị trí',
                           style: TextStyle(
                               color: AppColors.textMuted,
@@ -273,6 +323,87 @@ class _PermissionIntro extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _PermissionRow extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String detail;
+  final String state;
+  final bool active;
+  final VoidCallback? onTap;
+
+  const _PermissionRow({
+    required this.icon,
+    required this.title,
+    required this.detail,
+    required this.state,
+    required this.active,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = active ? AppColors.primary : AppColors.textMuted;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+              color:
+                  active ? const Color(0xFFBAE6FD) : const Color(0xFFE2E8F0)),
+        ),
+        child: Row(children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: active ? const Color(0xFFE0F2FE) : const Color(0xFFF1F5F9),
+              borderRadius: BorderRadius.circular(13),
+            ),
+            child: Icon(icon, color: color, size: 21),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+              child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                Expanded(
+                    child: Text(title,
+                        style: const TextStyle(
+                            color: AppTokens.textPrimary,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800))),
+                Text(state,
+                    style: TextStyle(
+                        color: color,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800)),
+              ]),
+              const SizedBox(height: 3),
+              Text(detail,
+                  style: const TextStyle(
+                      color: AppColors.textMuted, fontSize: 12, height: 1.3)),
+            ],
+          )),
+          if (onTap != null) ...[
+            const SizedBox(width: 8),
+            Icon(
+                active
+                    ? Icons.check_circle_rounded
+                    : Icons.arrow_forward_ios_rounded,
+                color: active ? AppColors.primary : AppColors.textMuted,
+                size: 18),
+          ],
+        ]),
       ),
     );
   }
@@ -303,83 +434,6 @@ class _PrivacyNote extends StatelessWidget {
   }
 }
 
-class _FeatureRow extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String detail;
-
-  const _FeatureRow(
-      {required this.icon, required this.title, required this.detail});
-
-  @override
-  Widget build(BuildContext context) => Row(children: [
-        Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-                color: const Color(0xFFE0F2FE),
-                borderRadius: BorderRadius.circular(13)),
-            child: Icon(icon, color: AppColors.accentBlue, size: 21)),
-        const SizedBox(width: 12),
-        Expanded(
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title,
-              style: const TextStyle(
-                  color: AppTokens.textPrimary,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800)),
-          const SizedBox(height: 2),
-          Text(detail,
-              style: const TextStyle(
-                  color: AppColors.textMuted, fontSize: 12, height: 1.25))
-        ])),
-      ]);
-}
-
-class _HeroBadge extends StatelessWidget {
-  final IconData icon;
-  final String text;
-
-  const _HeroBadge({required this.icon, required this.text});
-
-  @override
-  Widget build(BuildContext context) => Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(30),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.18))),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(icon, color: const Color(0xFF7DD3FC), size: 15),
-        const SizedBox(width: 6),
-        Text(text,
-            style: const TextStyle(
-                color: Colors.white,
-                fontSize: 9,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 1.1))
-      ]));
-}
-
-class _MapPin extends StatelessWidget {
-  const _MapPin();
-
-  @override
-  Widget build(BuildContext context) => Container(
-      width: 48,
-      height: 48,
-      decoration: BoxDecoration(
-          color: const Color(0xFF38BDF8),
-          shape: BoxShape.circle,
-          border: Border.all(color: Colors.white, width: 4),
-          boxShadow: const [
-            BoxShadow(color: Color(0x6638BDF8), blurRadius: 18, spreadRadius: 5)
-          ]),
-      child:
-          const Icon(Icons.navigation_rounded, color: Colors.white, size: 22));
-}
-
 class _GlowOrb extends StatelessWidget {
   final double size;
 
@@ -396,33 +450,6 @@ class _GlowOrb extends StatelessWidget {
             BoxShadow(
                 color: Color(0x4438BDF8), blurRadius: 90, spreadRadius: 20)
           ]));
-}
-
-class _MapPreviewPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final road = Paint()
-      ..color = const Color(0x557DD3FC)
-      ..strokeWidth = 2
-      ..style = PaintingStyle.stroke;
-    final faint = Paint()
-      ..color = const Color(0x2247A9E8)
-      ..strokeWidth = 1
-      ..style = PaintingStyle.stroke;
-    final path = Path()
-      ..moveTo(-20, size.height * .78)
-      ..cubicTo(size.width * .2, size.height * .38, size.width * .38,
-          size.height * .9, size.width + 20, size.height * .2);
-    canvas.drawPath(path, road);
-    canvas.drawLine(Offset(0, size.height * .28),
-        Offset(size.width, size.height * .58), faint);
-    canvas.drawLine(Offset(size.width * .2, 0),
-        Offset(size.width * .62, size.height), faint);
-    canvas.drawCircle(Offset(size.width * .72, size.height * .62), 30, faint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class _BrandIcon extends StatelessWidget {

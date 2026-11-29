@@ -9,6 +9,7 @@ import '../../models/connection_config.dart';
 import '../../models/telemetry_data.dart';
 import '../../services/location_service.dart';
 import '../../services/map_marker_service.dart';
+import '../../services/session_service.dart';
 import '../../services/websocket_service.dart';
 import '../widgets/jiro_bottom_actions.dart';
 import '../widgets/jiro_floating_actions.dart';
@@ -29,6 +30,7 @@ class _MapScreenState extends State<MapScreen> {
   final LocationService _locationService = LocationService();
   final WebSocketService _socketService = WebSocketService();
   final MapMarkerService _markerService = MapMarkerService();
+  final SessionService _sessionService = SessionService();
 
   final ConnectionConfig _config = ConnectionConfig(
     myId: AppConstants.defaultMyId,
@@ -40,16 +42,20 @@ class _MapScreenState extends State<MapScreen> {
   bool _isLocating = true;
   bool _isConnected = false;
   bool _hasCenteredOnUser = false;
+  bool _styleLoaded = false;
   LatLng? _userInitialLatLng;
 
   Position? _myCurrentPosition;
   TelemetryData? _friendData;
   Timer? _friendExpiryTimer;
   DateTime? _lastTelemetrySentAt;
+  String? _sessionToken;
 
   @override
   void initState() {
     super.initState();
+    // The map must remain interactive while an anonymous session is issued.
+    unawaited(_bootstrapSession());
     _bootstrapLocationAndApp();
   }
 
@@ -63,29 +69,71 @@ class _MapScreenState extends State<MapScreen> {
 
   Future<void> _bootstrapLocationAndApp() async {
     final granted = await _locationService.hasPermission();
-    try {
-      final pos = await _locationService.getCurrentLocation();
-      if (pos != null) {
-        _userInitialLatLng = LatLng(pos.latitude, pos.longitude);
-        _myCurrentPosition = pos;
-      }
-    } catch (_) {}
-
-    if (granted) {
-      _startTrackingStream();
+    if (!granted) {
+      if (mounted) setState(() => _isLocating = false);
+      return;
     }
 
-    if (mounted) {
-      setState(() => _isLocating = false);
+    // Start the stream immediately; the first fix can arrive after the map is
+    // already interactive on devices with a cold GPS/network state.
+    _startTrackingStream();
+    unawaited(_resolveInitialLocation());
+    if (mounted) setState(() => _isLocating = false);
+  }
+
+  Future<void> _bootstrapSession() async {
+    try {
+      final cached = await _sessionService.loadCached();
+      final credential = cached ??
+          await _sessionService.create(endpoint: AppConstants.sessionEndpoint);
+      if (!mounted) return;
+      _sessionToken = credential.token;
+      _config.myId = credential.userId;
       _connectSocket();
-      if (_myCurrentPosition != null && _mapController != null) {
-        final target =
-            LatLng(_myCurrentPosition!.latitude, _myCurrentPosition!.longitude);
-        _markerService.updateMyPuck(_mapController!, target);
-        _mapController!.animateCamera(
-            CameraUpdate.newLatLngZoom(target, AppConstants.defaultZoom));
-        _hasCenteredOnUser = true;
-      }
+    } catch (_) {
+      if (mounted) setState(() => _isConnected = false);
+    }
+  }
+
+  Future<void> _resolveInitialLocation() async {
+    final pos = await _locationService.getCurrentLocation();
+    if (!mounted || pos == null) return;
+
+    _myCurrentPosition = pos;
+    _userInitialLatLng ??= LatLng(pos.latitude, pos.longitude);
+    _applyUserPosition(pos, center: true);
+  }
+
+  void _applyUserPosition(Position pos, {required bool center}) {
+    final controller = _mapController;
+    if (controller == null || !_styleLoaded) return;
+
+    final target = LatLng(pos.latitude, pos.longitude);
+    // Feed the app-owned GPS fix into MapLibre's supported location component.
+    // This renders the native/web puck and accuracy radar consistently instead
+    // of relying on custom circle annotations that are fragile on web.
+    unawaited(_pushManualLocation(controller, ManualLocationUpdate(
+      target: target,
+      horizontalAccuracy: pos.accuracy > 0 ? pos.accuracy : null,
+      altitude: pos.altitude,
+      bearing: pos.heading >= 0 && pos.heading <= 360 ? pos.heading : null,
+      speed: pos.speed >= 0 ? pos.speed : null,
+      timestamp: pos.timestamp,
+    )));
+    if (center && !_hasCenteredOnUser) {
+      _hasCenteredOnUser = true;
+      unawaited(controller.animateCamera(
+          CameraUpdate.newLatLngZoom(target, AppConstants.defaultZoom)));
+    }
+  }
+
+  Future<void> _pushManualLocation(
+      MapLibreMapController controller, ManualLocationUpdate update) async {
+    try {
+      await controller.updateManualLocation(update);
+    } catch (error, stackTrace) {
+      // Keep GPS/camera usable while exposing platform integration failures.
+      debugPrint('Jiro Map location puck update failed: $error\n$stackTrace');
     }
   }
 
@@ -93,19 +141,10 @@ class _MapScreenState extends State<MapScreen> {
     _locationService.startTracking(
       onUpdate: (speed, pos) {
         if (!mounted) return;
-        setState(() {
-          _myCurrentPosition = pos;
-        });
+        // Do not rebuild MapLibreMap for every GPS sample.
+        _myCurrentPosition = pos;
 
-        final target = LatLng(pos.latitude, pos.longitude);
-        if (_mapController != null) {
-          _markerService.updateMyPuck(_mapController!, target);
-          if (!_hasCenteredOnUser) {
-            _hasCenteredOnUser = true;
-            _mapController!.animateCamera(
-                CameraUpdate.newLatLngZoom(target, AppConstants.defaultZoom));
-          }
-        }
+        _applyUserPosition(pos, center: true);
 
         final telemetry = TelemetryData(
           userId: _config.myId,
@@ -127,9 +166,12 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   void _connectSocket() {
+    final sessionToken = _sessionToken;
+    if (sessionToken == null || sessionToken.isEmpty) return;
     _socketService.connect(
       serverUrl: _config.serverUrl,
       myId: _config.myId,
+      sessionToken: sessionToken,
       onConnectionChanged: (c) {
         if (mounted) setState(() => _isConnected = c);
       },
@@ -162,18 +204,16 @@ class _MapScreenState extends State<MapScreen> {
           CameraUpdate.newLatLngZoom(target, AppConstants.defaultZoom));
       ToastService.show(context,
           message: 'Đã định vị vị trí của bạn',
-          icon: Icons.my_location_rounded);
+          icon: Icons.my_location_outlined);
     } else {
       final pos = await _locationService.getCurrentLocation();
       if (pos != null && _mapController != null) {
-        setState(() => _myCurrentPosition = pos);
-        final target = LatLng(pos.latitude, pos.longitude);
-        _markerService.updateMyPuck(_mapController!, target);
-        _mapController!.animateCamera(
-            CameraUpdate.newLatLngZoom(target, AppConstants.defaultZoom));
+        _myCurrentPosition = pos;
+        _applyUserPosition(pos, center: true);
         if (mounted) {
           ToastService.show(context,
-              message: 'Đã khóa vị trí thực tế', icon: Icons.gps_fixed_rounded);
+              message: 'Đã khóa vị trí thực tế',
+              icon: Icons.gps_fixed_outlined);
         }
       }
     }
@@ -186,9 +226,9 @@ class _MapScreenState extends State<MapScreen> {
       builder: (_) => ChatSheet(
         friendName: _config.friendId,
         onSendMessage: (t) => ToastService.show(context,
-            message: 'Đã phát: "$t"', icon: Icons.send_rounded),
+            message: 'Đã phát: "$t"', icon: Icons.send_outlined),
         onSendQuickAction: (a) => ToastService.show(context,
-            message: 'Đã phát: "$a"', icon: Icons.near_me_rounded),
+            message: 'Đã phát: "$a"', icon: Icons.near_me_outlined),
       ),
     );
   }
@@ -204,7 +244,7 @@ class _MapScreenState extends State<MapScreen> {
             _config.friendId = newCfg.friendId;
             _config.serverUrl = newCfg.serverUrl;
           });
-          _connectSocket();
+          unawaited(_bootstrapSession());
         },
       ),
     );
@@ -214,7 +254,7 @@ class _MapScreenState extends State<MapScreen> {
   Widget build(BuildContext context) {
     final safeAreaTop = MediaQuery.of(context).padding.top;
     final safeAreaBottom = MediaQuery.of(context).padding.bottom;
-    final dockBottom = safeAreaBottom + 12;
+    final dockBottom = safeAreaBottom + 18;
     final targetCenter = _userInitialLatLng ??
         (_myCurrentPosition != null
             ? LatLng(
@@ -230,29 +270,16 @@ class _MapScreenState extends State<MapScreen> {
             styleString: AppConstants.defaultMapStyle,
             initialCameraPosition: CameraPosition(
                 target: targetCenter, zoom: AppConstants.defaultZoom),
-            myLocationEnabled: false,
+            compassEnabled: false,
+            locationSource: const ManualLocationSource(),
+            myLocationEnabled: true,
             onMapCreated: (c) {
               _mapController = c;
-              c.onCircleTapped.add((circle) {
-                if (_markerService.isMyPuckCircle(circle)) {
-                  _recenterOnUser();
-                }
-              });
-              c.onSymbolTapped.add((symbol) {
-                if (_markerService.isMyPuckLabel(symbol)) {
-                  _recenterOnUser();
-                }
-              });
             },
             onStyleLoadedCallback: () {
-              if (_myCurrentPosition != null && _mapController != null) {
-                final pos = LatLng(_myCurrentPosition!.latitude,
-                    _myCurrentPosition!.longitude);
-                _markerService.updateMyPuck(_mapController!, pos);
-                _mapController!.animateCamera(
-                    CameraUpdate.newLatLngZoom(pos, AppConstants.defaultZoom));
-                _hasCenteredOnUser = true;
-              }
+              _styleLoaded = true;
+              final position = _myCurrentPosition;
+              if (position != null) _applyUserPosition(position, center: true);
             },
           ),
 
@@ -310,10 +337,10 @@ class _MapScreenState extends State<MapScreen> {
             child: JiroTopBar(
               userId: _config.myId,
               isOnline: _isConnected,
-              onNotifications: () => ToastService.show(
+              onNotifications: () => ToastService.toggle(
                 context,
                 message: 'Không có thông báo mới',
-                icon: Icons.notifications_none_rounded,
+                icon: Icons.notifications_outlined,
               ),
               onProfile: _openSettings,
             ),
@@ -331,7 +358,7 @@ class _MapScreenState extends State<MapScreen> {
                   onSearch: () => ToastService.show(
                     context,
                     message: 'Khám phá khu vực xung quanh',
-                    icon: Icons.search_rounded,
+                    icon: Icons.search_outlined,
                   ),
                   onRecenter: _recenterOnUser,
                 ),
@@ -373,7 +400,7 @@ class _MapScreenState extends State<MapScreen> {
                   onFriends: () => ToastService.show(
                     context,
                     message: 'Đang theo dõi vị trí nhóm',
-                    icon: Icons.people_outline_rounded,
+                    icon: Icons.groups_outlined,
                   ),
                 ),
               ),

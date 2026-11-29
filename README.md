@@ -7,10 +7,10 @@
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Edge%20Workers-F38020?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/)
 [![MapLibre GL](https://img.shields.io/badge/Map-MapLibre%20GL-blue?logo=openstreetmap&logoColor=white)](https://maplibre.org/)
 [![Tile Server](https://img.shields.io/badge/Tile%20Provider-OpenFreeMap%20(0$)-green)](https://openfreemap.org)
-[![Tests](https://img.shields.io/badge/Tests-20%2F20%20PASS%20(100%25)-brightgreen)](https://github.com/hnam1204/JiroMap)
+[![Tests](https://img.shields.io/badge/Tests-local%20gates%20verified-blue)](https://github.com/hnam1204/JiroMap)
 [![License](https://img.shields.io/badge/License-MIT-purple.svg)](LICENSE)
 
-*Ứng dụng theo dõi vị trí và tốc độ di chuyển ($km/h$) thời gian thực giữa bạn bè, mang nhận diện độc lập của Jiro Map. Tối ưu hóa cực độ: **Chi phí bản đồ 0đ vĩnh viễn**, **độ trễ mạng < 70ms**, hỗ trợ đầy đủ **Android (APK)**, **iOS (IPA Sideload)** và **Trình duyệt Web**.*
+*Ứng dụng theo dõi vị trí và tốc độ di chuyển ($km/h$) thời gian thực giữa các thiết bị, mang nhận diện độc lập của Jiro Map. Hỗ trợ **Android (APK)**, **iOS (IPA Sideload)** và **Trình duyệt Web**.*
 
 [🌐 Live Web Admin Dashboard](https://jiromap.coongviec.workers.dev/) • [📦 Tải bản phát hành](https://github.com/hnam1204/Jiro Map/releases) • [📋 Quy chuẩn Kiến trúc](RULES.md)
 
@@ -129,31 +129,11 @@ Hệ thống **GitHub Actions** sẽ tự động dùng máy chủ macOS biên d
 
 ---
 
-## 🧪 Báo cáo Kiểm thử Kỹ thuật (Test Report)
+## 🧪 Kiểm thử kỹ thuật
 
-Toàn bộ hệ thống đã vượt qua bộ kiểm thử tự động với tỷ lệ **20/20 PASS (100%)**:
-
-```
-=== KẾT QUẢ KIỂM THỬ BACKEND SOCKET LOOPBACK ===
-[PASS] Test 1.1: Client A kết nối WebSocket thành công
-[PASS] Test 1.2: Client B kết nối WebSocket thành công
-[PASS] Test 2.1: Alice đăng ký vào RAM ClientManager
-[PASS] Test 2.2: Bob đăng ký vào RAM ClientManager
-[PASS] Test 3.1: Bob nhận được gói tin từ Alice
-[PASS] Test 3.2: Vận tốc truyền chuẩn xác (48.5 km/h)
-[PASS] Test 3.3: Tọa độ GPS chính xác tuyệt đối
-[PASS] Test 3.4: Độ trễ truyền tải cục bộ cực thấp (70.72 ms < 100 ms)
-[PASS] Test 4: Server chịu tải gói tin rác không crash (Fuzzing resilience)
-[PASS] Test 5: Giải phóng RAM khi ngắt kết nối (Zero memory leak)
-
-=== KẾT QUẢ FLUTTER UNIT & WIDGET TESTS ===
-[PASS] Quy đổi m/s sang km/h & Triệt tiêu sai số GPS âm
-[PASS] Kháng lỗi mô hình dữ liệu khi JSON thiếu trường
-[PASS] SpeedometerHud hiển thị 'ĐỨNG YÊN' (< 15 km/h)
-[PASS] SpeedometerHud hiển thị 'ĐANG LÁI XE' (>= 15 km/h)
-[PASS] ConnectionBadge hiển thị đúng trạng thái kết nối
-[PASS] FriendStatusCard hiển thị đúng avatar, tên và tốc độ
-```
+Các gate phải chạy lại theo từng thay đổi; kết quả trong README không thay thế
+evidence của CI hoặc kiểm thử production. Bộ local hiện gồm Flutter tests,
+backend socket tests, session parser tests, syntax checks và dependency audit.
 
 ---
 

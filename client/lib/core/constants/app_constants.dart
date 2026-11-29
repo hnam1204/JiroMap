@@ -1,6 +1,7 @@
 class AppConstants {
   // 1. Google Maps Đường phố (Roadmap)
-  static const String mapStyleGoogleRoadmap = 'assets/styles/google_roadmap.json';
+  static const String mapStyleGoogleRoadmap =
+      'assets/styles/google_roadmap.json';
 
   // 2. Google Maps Vệ tinh Hybrid
   static const String mapStyleGoogleHybrid = 'assets/styles/google_hybrid.json';
@@ -20,5 +21,9 @@ class AppConstants {
   static const String defaultServerUrl = 'wss://jiromap.coongviec.workers.dev';
   static const String defaultMyId = 'nam';
   static const String defaultFriendId = 'friend';
-  static const String accessToken = String.fromEnvironment('JIROMAP_ACCESS_TOKEN');
+  static Uri get sessionEndpoint {
+    final uri = Uri.parse(defaultServerUrl);
+    final scheme = uri.scheme == 'wss' ? 'https' : 'http';
+    return uri.replace(scheme: scheme, path: '/api/session');
+  }
 }
