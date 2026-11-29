@@ -70,6 +70,18 @@ class SettingsDialog extends StatelessWidget {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                   ),
                   onPressed: () {
+                    final serverUri = Uri.tryParse(serverController.text.trim());
+                    final validServer = serverUri != null &&
+                        (serverUri.scheme == 'wss' || serverUri.scheme == 'ws') &&
+                        serverUri.host.isNotEmpty;
+                    if (myIdController.text.trim().isEmpty ||
+                        friendIdController.text.trim().isEmpty ||
+                        !validServer) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Vui lòng nhập ID và WebSocket URL hợp lệ.')),
+                      );
+                      return;
+                    }
                     onSave(ConnectionConfig(
                       myId: myIdController.text.trim(),
                       friendId: friendIdController.text.trim(),

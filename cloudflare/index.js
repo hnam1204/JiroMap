@@ -1,6 +1,15 @@
 // JiroMap Cloudflare Edge: Web Admin Dashboard + WebSocket Server + REST API
 const clients = new Map();
 const telemetryStore = new Map(); // Lưu telemetry mới nhất của các user
+const MAX_MESSAGE_BYTES = 16 * 1024;
+const USER_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+const isUserId = (value) => typeof value === 'string' && USER_ID_PATTERN.test(value);
+const authorized = (request, env) => {
+  const token = env.JIROMAP_ACCESS_TOKEN;
+  return Boolean(token && request.headers.get('Authorization') === `Bearer ${token}`);
+};
+const jsonHeaders = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
+const TELEMETRY_TTL_MS = 2 * 60 * 1000;
 
 export default {
   async fetch(request, env, ctx) {
@@ -16,26 +25,57 @@ export default {
 
       server.accept();
       let currentUserId = null;
+      let authenticated = false;
+      let windowStartedAt = Date.now();
+      let messageCount = 0;
 
       server.addEventListener('message', (event) => {
         try {
+          if (new TextEncoder().encode(event.data).byteLength > MAX_MESSAGE_BYTES) {
+            server.close(1009, 'Message too large');
+            return;
+          }
           const data = JSON.parse(event.data);
+          const now = Date.now();
+          if (now - windowStartedAt >= 10000) {
+            windowStartedAt = now;
+            messageCount = 0;
+          }
+          if (++messageCount > 120) {
+            server.close(1008, 'Rate limit exceeded');
+            return;
+          }
 
-          if (data.type === 'register' && data.userId) {
+          if (data.type === 'auth') {
+            authenticated = Boolean(env.JIROMAP_ACCESS_TOKEN && data.token === env.JIROMAP_ACCESS_TOKEN);
+            if (authenticated) server.send(JSON.stringify({ type: 'authenticated' }));
+            else server.close(1008, 'Authentication required');
+            return;
+          }
+
+          if (!authenticated || !isUserId(data.userId)) return;
+
+          if (data.type === 'register') {
             currentUserId = data.userId;
             clients.set(currentUserId, server);
             server.send(JSON.stringify({ type: 'registered', userId: currentUserId }));
             return;
           }
 
-          if (data.type === 'location') {
+          if (data.type === 'location' && currentUserId === data.userId) {
+            const lat = Number(data.lat);
+            const lng = Number(data.lng);
+            const speed = Number(data.speed ?? 0);
+            const heading = Number(data.heading ?? 0);
+            const battery = Number(data.battery ?? 100);
+            if (!Number.isFinite(lat) || lat < -90 || lat > 90 ||
+                !Number.isFinite(lng) || lng < -180 || lng > 180 ||
+                !Number.isFinite(speed) || speed < 0 || speed > 500 ||
+                !Number.isFinite(heading) || heading < 0 || heading > 360 ||
+                !Number.isInteger(battery) || battery < 0 || battery > 100) return;
             const telemetry = {
-              userId: currentUserId || data.userId,
-              lat: data.lat,
-              lng: data.lng,
-              speed: data.speed || 0.0,
-              heading: data.heading || 0.0,
-              battery: data.battery || 100,
+              userId: currentUserId,
+              lat, lng, speed, heading, battery,
               timestamp: Date.now(),
             };
 
@@ -47,7 +87,8 @@ export default {
             const payload = JSON.stringify({ type: 'friend_update', ...telemetry });
 
             // Định tuyến 1-1 hoặc Broadcast
-            if (data.targetId && clients.has(data.targetId)) {
+            if (data.targetId !== undefined && data.targetId !== null) {
+              if (!isUserId(data.targetId) || !clients.has(data.targetId)) return;
               clients.get(data.targetId).send(payload);
             } else {
               clients.forEach((ws, uid) => {
@@ -61,7 +102,7 @@ export default {
       });
 
       server.addEventListener('close', () => {
-        if (currentUserId) clients.delete(currentUserId);
+        if (currentUserId && clients.get(currentUserId) === server) clients.delete(currentUserId);
       });
 
       return new Response(null, { status: 101, webSocket: client });
@@ -71,19 +112,17 @@ export default {
     // 2. REST API ROUTE: Trả dữ liệu JSON cho Admin / App
     // ========================================================
     if (url.pathname === '/api/geo' || url.pathname === '/api/ip-geo') {
-      const clientIp = request.headers.get('cf-connecting-ip') || '127.0.0.1';
       const lat = parseFloat(request.cf?.latitude) || 10.823;
       const lng = parseFloat(request.cf?.longitude) || 106.63;
       return new Response(JSON.stringify({
         status: 'success',
-        ip: clientIp,
         latitude: lat,
         longitude: lng,
         city: request.cf?.city || 'Hồ Chí Minh',
         region: request.cf?.region || 'SG',
         country: request.cf?.country || 'VN',
       }), {
-        headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
+          headers: jsonHeaders,
       });
     }
 
@@ -97,14 +136,19 @@ export default {
         trackedUsers: telemetryStore.size,
         uptime: '99.99%',
       }), {
-        headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
+          headers: jsonHeaders,
       });
     }
 
     if (url.pathname === '/api/telemetry') {
+      if (!authorized(request, env)) return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: jsonHeaders });
+      const cutoff = Date.now() - TELEMETRY_TTL_MS;
+      for (const [userId, telemetry] of telemetryStore) {
+        if (telemetry.timestamp < cutoff) telemetryStore.delete(userId);
+      }
       const list = Array.from(telemetryStore.values());
       return new Response(JSON.stringify(list), {
-        headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
+        headers: jsonHeaders,
       });
     }
 
@@ -138,6 +182,7 @@ export default {
       </div>
       <div class="flex items-center gap-4 text-xs">
         <span class="text-slate-400">Node: <strong class="text-slate-200">${cfLocation}</strong></span>
+        <input id="admin-token" type="password" placeholder="Admin token" class="w-32 px-2 py-1 rounded bg-slate-800 border border-slate-700 text-slate-200" />
         <button onclick="fetchData()" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold transition">Làm mới</button>
       </div>
     </div>
@@ -223,7 +268,9 @@ export default {
 
     async function fetchData() {
       try {
-        const res = await fetch('/api/telemetry');
+        const token = document.getElementById('admin-token').value || '';
+        const res = await fetch('/api/telemetry', { headers: { Authorization: 'Bearer ' + token } });
+        if (res.status === 401) throw new Error('Admin token không hợp lệ');
         const list = await res.json();
         const listEl = document.getElementById('device-list');
         document.getElementById('user-count').innerText = list.length + ' online';
@@ -236,7 +283,7 @@ export default {
               <div class="p-3 rounded-lg bg-slate-800/60 border border-slate-700 flex justify-between items-center">
                 <div>
                   <div class="font-bold text-sm text-white flex items-center gap-2">
-                    \${u.userId}
+                    \${String(u.userId).replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','\"':'&quot;'}[c]))}
                     <span class="text-[10px] px-1.5 py-0.5 rounded \${isDriving ? 'bg-amber-500/20 text-amber-300' : 'bg-slate-700 text-slate-400'}">
                       \${isDriving ? 'LÁI XE' : 'ĐỨNG YÊN'}
                     </span>

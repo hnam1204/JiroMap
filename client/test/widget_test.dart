@@ -7,14 +7,14 @@ import 'package:client/models/telemetry_data.dart';
 
 void main() {
   group('Kiểm thử Giao diện Widget Độc lập', () {
-    testWidgets('SpeedometerHud hiển thị ĐỨNG YÊN khi tốc độ < 15 km/h', (WidgetTester tester) async {
+    testWidgets('SpeedometerHud hiển thị DI CHUYỂN khi tốc độ từ 3 km/h', (WidgetTester tester) async {
       await tester.pumpWidget(
         const MaterialApp(
           home: Scaffold(body: SpeedometerHud(speedKmh: 5.0)),
         ),
       );
 
-      expect(find.text('ĐỨNG YÊN'), findsOneWidget);
+      expect(find.text('DI CHUYỂN'), findsOneWidget);
       expect(find.text('5'), findsOneWidget);
       expect(find.text('km/h'), findsOneWidget);
     });

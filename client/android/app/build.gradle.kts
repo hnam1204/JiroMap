@@ -31,9 +31,21 @@ android {
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            val keystorePath = System.getenv("JIROMAP_KEYSTORE_PATH")
+            val keystorePassword = System.getenv("JIROMAP_KEYSTORE_PASSWORD")
+            val keyAlias = System.getenv("JIROMAP_KEY_ALIAS")
+            val keyPassword = System.getenv("JIROMAP_KEY_PASSWORD")
+            if (keystorePath.isNullOrBlank() || keystorePassword.isNullOrBlank() ||
+                keyAlias.isNullOrBlank() || keyPassword.isNullOrBlank()) {
+                throw GradleException("Production Android signing variables are required")
+            }
+            signingConfigs.create("release") {
+                storeFile = file(keystorePath)
+                storePassword = keystorePassword
+                this.keyAlias = keyAlias
+                this.keyPassword = keyPassword
+            }
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 }

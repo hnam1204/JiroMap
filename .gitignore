@@ -1,2 +1,7 @@
 
 tools/
+client/android/*.jks
+client/android/*.keystore
+client/android/key.properties
+.env
+.env.*

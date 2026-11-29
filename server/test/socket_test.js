@@ -26,7 +26,7 @@ async function runDeepTests() {
     const context = { userId: null };
     ws.on('message', (msg) => handleSocketMessage(ws, msg, context));
     ws.on('close', () => {
-      if (context.userId) clientManager.remove(context.userId);
+      if (context.userId) clientManager.remove(context.userId, ws);
     });
   });
 
@@ -55,6 +55,14 @@ async function runDeepTests() {
     assert(clientB.readyState === WebSocket.OPEN, 'Test 1.2: Client B kết nối WebSocket thành công');
 
     // 3. Test Đăng ký danh tính (Register)
+    clientA.send(JSON.stringify({ type: 'auth', token: 'test-token' }));
+    clientB.send(JSON.stringify({ type: 'auth', token: 'test-token' }));
+    await sleep(20);
+    const unauthenticated = await connectWithTimeout(`ws://127.0.0.1:${TEST_PORT}`);
+    unauthenticated.send(JSON.stringify({ type: 'register', userId: 'intruder' }));
+    await sleep(30);
+    assert(clientManager.get('intruder') === undefined, 'Test 2.0: Từ chối đăng ký khi chưa xác thực');
+    unauthenticated.close();
     clientA.send(JSON.stringify({ type: 'register', userId: 'alice' }));
     clientB.send(JSON.stringify({ type: 'register', userId: 'bob' }));
     await sleep(50);
@@ -74,6 +82,7 @@ async function runDeepTests() {
     clientA.send(JSON.stringify({
       type: 'location',
       targetId: 'bob',
+      userId: 'alice',
       lat: 10.776889,
       lng: 106.700806,
       speed: 48.5,
@@ -94,7 +103,7 @@ async function runDeepTests() {
     try {
       clientA.send('GIÁ TRỊ RÁC KHÔNG PHẢI JSON {[{');
       clientA.send(JSON.stringify({ type: 'unknown_command' }));
-      clientA.send(JSON.stringify({ type: 'location', speed: 'sai_kieu_du_lieu' }));
+      clientA.send(JSON.stringify({ type: 'location', userId: 'alice', speed: 'sai_kieu_du_lieu' }));
       await sleep(50);
     } catch (_) {
       crashed = true;

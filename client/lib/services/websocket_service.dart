@@ -2,11 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import '../models/telemetry_data.dart';
+import '../core/constants/app_constants.dart';
 
 class WebSocketService {
   WebSocketChannel? _channel;
   bool _isConnected = false;
+  bool _manualDisconnect = false;
   Timer? _reconnectTimer;
+  int _connectionGeneration = 0;
 
   bool get isConnected => _isConnected;
 
@@ -17,33 +20,34 @@ class WebSocketService {
     required Function(TelemetryData data) onFriendUpdate,
   }) {
     disconnect();
+    final generation = ++_connectionGeneration;
+    _manualDisconnect = false;
 
     try {
       _channel = WebSocketChannel.connect(Uri.parse(serverUrl));
 
       // Đăng ký ID
-      _channel!.sink.add(jsonEncode({
-        'type': 'register',
-        'userId': myId,
-      }));
-
-      _isConnected = true;
-      onConnectionChanged(true);
+      _channel!.sink.add(jsonEncode({'type': 'auth', 'token': AppConstants.accessToken}));
 
       _channel!.stream.listen(
         (message) {
           try {
             final data = jsonDecode(message);
+            if (data['type'] == 'authenticated') {
+              _channel!.sink.add(jsonEncode({'type': 'register', 'userId': myId}));
+              _isConnected = true;
+              onConnectionChanged(true);
+            }
             if (data['type'] == 'friend_update') {
               onFriendUpdate(TelemetryData.fromJson(data));
             }
           } catch (_) {}
         },
-        onError: (_) => _handleDisconnect(serverUrl, myId, onConnectionChanged, onFriendUpdate),
-        onDone: () => _handleDisconnect(serverUrl, myId, onConnectionChanged, onFriendUpdate),
+        onError: (_) => _handleDisconnect(generation, serverUrl, myId, onConnectionChanged, onFriendUpdate),
+        onDone: () => _handleDisconnect(generation, serverUrl, myId, onConnectionChanged, onFriendUpdate),
       );
     } catch (_) {
-      _handleDisconnect(serverUrl, myId, onConnectionChanged, onFriendUpdate);
+      _handleDisconnect(generation, serverUrl, myId, onConnectionChanged, onFriendUpdate);
     }
   }
 
@@ -54,11 +58,13 @@ class WebSocketService {
   }
 
   void _handleDisconnect(
+    int generation,
     String serverUrl,
     String myId,
     Function(bool) onConnectionChanged,
     Function(TelemetryData) onFriendUpdate,
   ) {
+    if (_manualDisconnect || generation != _connectionGeneration) return;
     _isConnected = false;
     onConnectionChanged(false);
 
@@ -74,6 +80,8 @@ class WebSocketService {
   }
 
   void disconnect() {
+    _connectionGeneration++;
+    _manualDisconnect = true;
     _reconnectTimer?.cancel();
     _channel?.sink.close();
     _channel = null;

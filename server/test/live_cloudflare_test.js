@@ -11,11 +11,11 @@ async function testCloudflareLive() {
   try {
     const res = await fetch(HTTP_URL);
     const httpDuration = (performance.now() - httpStart).toFixed(2);
-    const json = await res.json();
+    const body = await res.text();
 
     console.log(`  -> Trạng thái HTTP: ${res.status} ${res.statusText}`);
     console.log(`  -> Thời gian phản hồi HTTP: ${httpDuration} ms`);
-    console.log(`  -> Payload phản hồi:`, json);
+    console.log(`  -> Content-Type: ${res.headers.get('content-type')}`);
     console.log('  => HTTP Healthcheck: PASS\n');
   } catch (err) {
     console.error('  => HTTP Thất bại:', err.message);
@@ -41,6 +41,11 @@ async function testCloudflareLive() {
     const clientB = await connectWs('Máy B (User: Tuấn)');
 
     // Đăng ký ID
+    const token = process.env.JIROMAP_ACCESS_TOKEN;
+    if (!token) throw new Error('Set JIROMAP_ACCESS_TOKEN for live test');
+    clientA.send(JSON.stringify({ type: 'auth', token }));
+    clientB.send(JSON.stringify({ type: 'auth', token }));
+    await new Promise((r) => setTimeout(r, 100));
     clientA.send(JSON.stringify({ type: 'register', userId: 'nam' }));
     clientB.send(JSON.stringify({ type: 'register', userId: 'tuan' }));
 
@@ -60,6 +65,7 @@ async function testCloudflareLive() {
     clientA.send(JSON.stringify({
       type: 'location',
       targetId: 'tuan',
+      userId: 'nam',
       lat: 10.776889,
       lng: 106.700806,
       speed: 52.8,

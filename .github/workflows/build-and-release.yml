@@ -35,25 +35,39 @@ jobs:
           cd client
           flutter pub get
 
+      - name: Prepare protected release configuration
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          JIROMAP_ACCESS_TOKEN: ${{ secrets.JIROMAP_ACCESS_TOKEN }}
+        run: |
+          test -n "$ANDROID_KEYSTORE_BASE64"
+          test -n "$JIROMAP_ACCESS_TOKEN"
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > client/android/upload-keystore.jks
+
       - name: Build Android Release APK
+        env:
+          JIROMAP_KEYSTORE_PATH: ${{ github.workspace }}/client/android/upload-keystore.jks
+          JIROMAP_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          JIROMAP_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          JIROMAP_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           cd client
           mkdir -p build/symbols
-          flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols --android-skip-build-dependency-validation
+          flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols --android-skip-build-dependency-validation --dart-define=JIROMAP_ACCESS_TOKEN=${{ secrets.JIROMAP_ACCESS_TOKEN }}
 
       - name: Stage Android APK Artifact
         run: |
           if [ -f "client/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk" ]; then
-            cp client/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$GITHUB_WORKSPACE/JiroMap-v1.0.0.apk"
+            cp client/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$GITHUB_WORKSPACE/JiroMap-${GITHUB_REF_NAME}.apk"
           elif [ -f "client/build/app/outputs/flutter-apk/app-release.apk" ]; then
-            cp client/build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/JiroMap-v1.0.0.apk"
+            cp client/build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/JiroMap-${GITHUB_REF_NAME}.apk"
           fi
 
       - name: Upload Android Artifact
         uses: actions/upload-artifact@v4
         with:
           name: JiroMap-Android-APK
-          path: JiroMap-v1.0.0.apk
+          path: JiroMap-${{ github.ref_name }}.apk
           retention-days: 7
 
   build-ios:
@@ -73,12 +87,14 @@ jobs:
         run: |
           cd client
           flutter pub get
+      - name: Validate release token
+        run: test -n "${{ secrets.JIROMAP_ACCESS_TOKEN }}"
 
       - name: Build iOS Release (Unsigned)
         run: |
           cd client
           mkdir -p build/symbols
-          flutter build ios --release --no-codesign --obfuscate --split-debug-info=build/symbols
+          flutter build ios --release --no-codesign --obfuscate --split-debug-info=build/symbols --dart-define=JIROMAP_ACCESS_TOKEN=${{ secrets.JIROMAP_ACCESS_TOKEN }}
 
       - name: Package IPA from Payload
         run: |
@@ -88,18 +104,19 @@ jobs:
           find Runner.app/Frameworks -type f -perm +111 -exec strip -S {} + 2>/dev/null || true
           mkdir -p Payload
           cp -r Runner.app Payload/
-          zip -9 -qr "$GITHUB_WORKSPACE/JiroMap-v1.0.0.ipa" Payload
+          zip -9 -qr "$GITHUB_WORKSPACE/JiroMap-${GITHUB_REF_NAME}.ipa" Payload
           cd ../../..
 
       - name: Upload iOS Artifact
         uses: actions/upload-artifact@v4
         with:
           name: JiroMap-iOS-IPA
-          path: JiroMap-v1.0.0.ipa
+          path: JiroMap-${{ github.ref_name }}.ipa
           retention-days: 7
 
   publish-release:
     name: Publish to GitHub Releases
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: [build-android, build-ios]
     runs-on: ubuntu-latest
     steps:
@@ -121,17 +138,17 @@ jobs:
       - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: "JiroMap Release v1.0.0 (Android APK & iOS IPA)"
+          tag_name: ${{ github.ref_name }}
+          name: "JiroMap Release ${{ github.ref_name }} (Android APK & iOS IPA)"
           body: |
-            # 🚀 JiroMap Mobile Release v1.0.0
+            # 🚀 JiroMap Mobile Release ${{ github.ref_name }}
             
             Ứng dụng định vị và theo dõi tốc độ thời gian thực phong cách Bump / Zenly.
             
             ### 📦 Tải về trực tiếp (Direct Downloads):
-            - **Android (APK)**: [`JiroMap-v1.0.0.apk`](https://github.com/${{ github.repository }}/releases/download/v1.0.0/JiroMap-v1.0.0.apk)
+            - **Android (APK)**: [`JiroMap-${{ github.ref_name }}.apk`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/JiroMap-${{ github.ref_name }}.apk)
               - Cài đặt trực tiếp: Tải về điện thoại Android $\rightarrow$ Mở file $\rightarrow$ Cho phép cài đặt nguồn không xác định.
-            - **iOS (IPA Sideload)**: [`JiroMap-v1.0.0.ipa`](https://github.com/${{ github.repository }}/releases/download/v1.0.0/JiroMap-v1.0.0.ipa)
+            - **iOS (IPA Sideload)**: [`JiroMap-${{ github.ref_name }}.ipa`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/JiroMap-${{ github.ref_name }}.ipa)
               - Cài đặt không qua App Store bằng: **TrollStore**, **AltStore**, **Sideloadly**, hoặc **Scarlet**.
             
             ### ⚡ Tính năng nổi bật:
@@ -140,7 +157,7 @@ jobs:
             - Tọa độ GPS độ nhạy cao 2m, đo tốc độ $km/h$ thời gian thực.
             - Kết nối Cloudflare Edge Server độ trễ siêu thấp (< 50ms).
           files: |
-            ./release-assets/JiroMap-v1.0.0.apk
-            ./release-assets/JiroMap-v1.0.0.ipa
+            ./release-assets/JiroMap-${{ github.ref_name }}.apk
+            ./release-assets/JiroMap-${{ github.ref_name }}.ipa
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

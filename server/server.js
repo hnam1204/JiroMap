@@ -4,7 +4,7 @@ const clientManager = require('./src/client_manager');
 const { handleSocketMessage } = require('./src/socket_handler');
 const { setupHeartbeat } = require('./src/heartbeat');
 
-const wss = new WebSocketServer({ port: PORT });
+const wss = new WebSocketServer({ port: PORT, maxPayload: 16 * 1024 });
 
 wss.on('connection', (ws) => {
   const context = { userId: null };
@@ -15,7 +15,7 @@ wss.on('connection', (ws) => {
   ws.on('message', (msg) => handleSocketMessage(ws, msg, context));
 
   ws.on('close', () => {
-    if (context.userId) clientManager.remove(context.userId);
+    if (context.userId) clientManager.remove(context.userId, ws);
   });
 
   ws.on('error', (err) => {

@@ -9,8 +9,8 @@ class ClientManager {
     console.log(`[+] User online: ${userId} | Tổng: ${this.clients.size}`);
   }
 
-  remove(userId) {
-    if (userId && this.clients.has(userId)) {
+  remove(userId, ws) {
+    if (userId && this.clients.get(userId) === ws) {
       this.clients.delete(userId);
       console.log(`[-] User offline: ${userId} | Còn lại: ${this.clients.size}`);
     }

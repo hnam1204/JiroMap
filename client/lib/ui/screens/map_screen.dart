@@ -90,6 +90,7 @@ class _MapScreenState extends State<MapScreen> {
   void _startTrackingStream() {
     _locationService.startTracking(
       onUpdate: (speed, pos) {
+        if (!mounted) return;
         setState(() {
           _mySpeed = speed;
           _myCurrentPosition = pos;
@@ -121,8 +122,11 @@ class _MapScreenState extends State<MapScreen> {
     _socketService.connect(
       serverUrl: _config.serverUrl,
       myId: _config.myId,
-      onConnectionChanged: (c) => setState(() => _isConnected = c),
+      onConnectionChanged: (c) {
+        if (mounted) setState(() => _isConnected = c);
+      },
       onFriendUpdate: (data) {
+        if (!mounted) return;
         setState(() => _friendData = data);
         if (_mapController != null) {
           _markerService.updateFriendMarker(_mapController!, data);

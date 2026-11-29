@@ -20,4 +20,5 @@ class AppConstants {
   static const String defaultServerUrl = 'wss://jiromap.coongviec.workers.dev';
   static const String defaultMyId = 'nam';
   static const String defaultFriendId = 'friend';
+  static const String accessToken = String.fromEnvironment('JIROMAP_ACCESS_TOKEN');
 }
