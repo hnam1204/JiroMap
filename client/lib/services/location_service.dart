@@ -42,20 +42,17 @@ class LocationService {
 
   Future<bool> requestPermissionOnce() async {
     try {
-      if (!kIsWeb) {
-        final serviceEnabled = await Geolocator.isLocationServiceEnabled();
-        if (!serviceEnabled) {
-          return false;
-        }
-      }
-
       LocationPermission permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
-        if (permission == LocationPermission.denied) return false;
       }
-      return permission == LocationPermission.whileInUse ||
+      final granted = permission == LocationPermission.whileInUse ||
           permission == LocationPermission.always;
+      if (!granted || kIsWeb) return granted;
+
+      // Ask for app permission first. Only then check the device-level GPS
+      // switch so a disabled GPS does not suppress the OS permission dialog.
+      return await Geolocator.isLocationServiceEnabled();
     } catch (_) {
       return false;
     }

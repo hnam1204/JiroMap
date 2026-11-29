@@ -112,14 +112,16 @@ class _MapScreenState extends State<MapScreen> {
     // Feed the app-owned GPS fix into MapLibre's supported location component.
     // This renders the native/web puck and accuracy radar consistently instead
     // of relying on custom circle annotations that are fragile on web.
-    unawaited(_pushManualLocation(controller, ManualLocationUpdate(
-      target: target,
-      horizontalAccuracy: pos.accuracy > 0 ? pos.accuracy : null,
-      altitude: pos.altitude,
-      bearing: pos.heading >= 0 && pos.heading <= 360 ? pos.heading : null,
-      speed: pos.speed >= 0 ? pos.speed : null,
-      timestamp: pos.timestamp,
-    )));
+    unawaited(_pushManualLocation(
+        controller,
+        ManualLocationUpdate(
+          target: target,
+          horizontalAccuracy: pos.accuracy > 0 ? pos.accuracy : null,
+          altitude: pos.altitude,
+          bearing: pos.heading >= 0 && pos.heading <= 360 ? pos.heading : null,
+          speed: pos.speed >= 0 ? pos.speed : null,
+          timestamp: pos.timestamp,
+        )));
     if (center && !_hasCenteredOnUser) {
       _hasCenteredOnUser = true;
       unawaited(controller.animateCamera(
@@ -273,6 +275,9 @@ class _MapScreenState extends State<MapScreen> {
             compassEnabled: false,
             locationSource: const ManualLocationSource(),
             myLocationEnabled: true,
+            // GPS mode is unsupported on iOS; the normal puck still renders
+            // the live accuracy radar on every supported platform.
+            myLocationRenderMode: MyLocationRenderMode.normal,
             onMapCreated: (c) {
               _mapController = c;
             },

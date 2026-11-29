@@ -15,9 +15,12 @@ class StartupScreen extends StatefulWidget {
 }
 
 class _StartupScreenState extends State<StartupScreen> {
-  static const _permissionAskedKey = 'location_permission_prompted';
+  // v2 intentionally bypasses the old flag, which was stored before the OS
+  // dialog opened and could therefore mark a missed prompt as completed.
+  static const _permissionAskedKey = 'location_permission_prompted_v2';
   static const _notificationAskedKey = 'notification_permission_prompted';
   bool _busy = true;
+  bool _shouldAutoRequest = false;
 
   @override
   void initState() {
@@ -28,24 +31,38 @@ class _StartupScreenState extends State<StartupScreen> {
   Future<void> _loadStartupState() async {
     final preferences = await SharedPreferences.getInstance();
     final asked = preferences.getBool(_permissionAskedKey) ?? false;
+    final permission = await LocationService().permissionStatus();
+    final locationEnabled = await LocationService().serviceEnabled();
+    final locationGranted = permission == LocationPermission.whileInUse ||
+        permission == LocationPermission.always;
     if (!mounted) return;
     await Future<void>.delayed(const Duration(milliseconds: 900));
     if (!mounted) return;
     setState(() {
       _busy = false;
+      _shouldAutoRequest = !asked &&
+          permission != LocationPermission.deniedForever &&
+          !locationGranted;
     });
-    if (asked) _openMap();
+    if (locationGranted && locationEnabled) {
+      _openMap();
+    }
   }
 
-  Future<void> _finishIntro({required bool requestPermission}) async {
+  Future<void> _finishIntro({
+    required bool requestPermission,
+    bool openMap = true,
+  }) async {
     final preferences = await SharedPreferences.getInstance();
-    // Persist before opening the OS dialog so this device is never prompted twice.
-    await preferences.setBool(_permissionAskedKey, true);
     if (requestPermission) {
       await LocationService().requestPermissionOnce();
     }
+    // Mark the flow after the OS call returns. The old implementation marked
+    // it before opening the dialog, which could permanently skip a missed OS
+    // prompt after a crash or lifecycle interruption.
+    await preferences.setBool(_permissionAskedKey, true);
     await _requestNotificationOnce(preferences);
-    if (mounted) _openMap();
+    if (openMap && mounted) _openMap();
   }
 
   Future<void> _requestNotificationOnce(SharedPreferences preferences) async {
@@ -65,8 +82,11 @@ class _StartupScreenState extends State<StartupScreen> {
   Widget build(BuildContext context) {
     if (_busy) return const _BrandSplash();
     return _PermissionIntro(
-        onAllow: () => _finishIntro(requestPermission: true),
-        onSkip: () => _finishIntro(requestPermission: false));
+      onAllow: () => _finishIntro(requestPermission: true),
+      onSkip: () => _finishIntro(requestPermission: false),
+      autoRequest: _shouldAutoRequest,
+      onAutoRequest: () => _finishIntro(requestPermission: true),
+    );
   }
 }
 
@@ -146,10 +166,17 @@ class _BrandSplash extends StatelessWidget {
 }
 
 class _PermissionIntro extends StatefulWidget {
-  final VoidCallback onAllow;
-  final VoidCallback onSkip;
+  final bool autoRequest;
+  final Future<void> Function() onAllow;
+  final Future<void> Function() onSkip;
+  final Future<void> Function() onAutoRequest;
 
-  const _PermissionIntro({required this.onAllow, required this.onSkip});
+  const _PermissionIntro({
+    required this.autoRequest,
+    required this.onAllow,
+    required this.onSkip,
+    required this.onAutoRequest,
+  });
 
   @override
   State<_PermissionIntro> createState() => _PermissionIntroState();
@@ -161,11 +188,23 @@ class _PermissionIntroState extends State<_PermissionIntro> {
   bool _locationEnabled = true;
   NotificationPermissionState _notificationPermission =
       NotificationPermissionState.denied;
+  bool _permissionFlowRunning = false;
 
   @override
   void initState() {
     super.initState();
     _loadPermissionState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && widget.autoRequest) _requestPermissionsAutomatically();
+    });
+  }
+
+  Future<void> _requestPermissionsAutomatically() async {
+    if (_permissionFlowRunning) return;
+    _permissionFlowRunning = true;
+    await widget.onAutoRequest();
+    await _loadPermissionState();
+    _permissionFlowRunning = false;
   }
 
   Future<void> _loadPermissionState() async {
@@ -182,15 +221,22 @@ class _PermissionIntroState extends State<_PermissionIntro> {
   }
 
   Future<void> _handleLocationTap() async {
+    if (_permissionFlowRunning) return;
     if (_permission == LocationPermission.deniedForever) {
       await _locationService.openPermissionSettings();
+      return;
+    }
+    if (!_locationGranted) {
+      _permissionFlowRunning = true;
+      await widget.onAllow();
       return;
     }
     if (!_locationEnabled) {
       await _locationService.openLocationSettings();
       return;
     }
-    widget.onAllow();
+    _permissionFlowRunning = true;
+    await widget.onAllow();
   }
 
   bool get _locationGranted =>
