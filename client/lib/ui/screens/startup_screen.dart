@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -15,12 +16,9 @@ class StartupScreen extends StatefulWidget {
 }
 
 class _StartupScreenState extends State<StartupScreen> {
-  // v2 intentionally bypasses the old flag, which was stored before the OS
-  // dialog opened and could therefore mark a missed prompt as completed.
-  static const _permissionAskedKey = 'location_permission_prompted_v2';
-  static const _notificationAskedKey = 'notification_permission_prompted';
+  static const _permissionAskedKey = 'location_permission_prompted_v3';
+  static const _notificationAskedKey = 'notification_permission_prompted_v3';
   bool _busy = true;
-  bool _shouldAutoRequest = false;
 
   @override
   void initState() {
@@ -35,46 +33,37 @@ class _StartupScreenState extends State<StartupScreen> {
     final locationEnabled = await LocationService().serviceEnabled();
     final locationGranted = permission == LocationPermission.whileInUse ||
         permission == LocationPermission.always;
+
     if (!mounted) return;
-    await Future<void>.delayed(const Duration(milliseconds: 900));
+    await Future<void>.delayed(const Duration(milliseconds: 800));
     if (!mounted) return;
+
+    if (locationGranted && locationEnabled && asked) {
+      _openMap();
+      return;
+    }
+
     setState(() {
       _busy = false;
-      _shouldAutoRequest = !asked &&
-          permission != LocationPermission.deniedForever &&
-          !locationGranted;
     });
-    if (locationGranted && locationEnabled) {
-      _openMap();
-    }
-  }
-
-  Future<void> _finishIntro({
-    required bool requestPermission,
-    bool openMap = true,
-  }) async {
-    final preferences = await SharedPreferences.getInstance();
-    if (requestPermission) {
-      await LocationService().requestPermissionOnce();
-    }
-    // Mark the flow after the OS call returns. The old implementation marked
-    // it before opening the dialog, which could permanently skip a missed OS
-    // prompt after a crash or lifecycle interruption.
-    await preferences.setBool(_permissionAskedKey, true);
-    await _requestNotificationOnce(preferences);
-    if (openMap && mounted) _openMap();
-  }
-
-  Future<void> _requestNotificationOnce(SharedPreferences preferences) async {
-    if (preferences.getBool(_notificationAskedKey) ?? false) return;
-    // Persist before the OS/browser prompt so repeated launches never prompt twice.
-    await preferences.setBool(_notificationAskedKey, true);
-    await NotificationPermissionService().request();
   }
 
   void _openMap() {
     Navigator.of(context).pushReplacement(
-      MaterialPageRoute<void>(builder: (_) => const MapScreen()),
+      PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 600),
+        pageBuilder: (_, animation, secondaryAnimation) => const MapScreen(),
+        transitionsBuilder: (_, animation, secondaryAnimation, child) {
+          final curve = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+          return FadeTransition(
+            opacity: curve,
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.95, end: 1.0).animate(curve),
+              child: child,
+            ),
+          );
+        },
+      ),
     );
   }
 
@@ -82,16 +71,47 @@ class _StartupScreenState extends State<StartupScreen> {
   Widget build(BuildContext context) {
     if (_busy) return const _BrandSplash();
     return _PermissionIntro(
-      onAllow: () => _finishIntro(requestPermission: true),
-      onSkip: () => _finishIntro(requestPermission: false),
-      autoRequest: _shouldAutoRequest,
-      onAutoRequest: () => _finishIntro(requestPermission: true),
+      onFinished: _openMap,
+      permissionAskedKey: _permissionAskedKey,
+      notificationAskedKey: _notificationAskedKey,
     );
   }
 }
 
-class _BrandSplash extends StatelessWidget {
+class _BrandSplash extends StatefulWidget {
   const _BrandSplash();
+
+  @override
+  State<_BrandSplash> createState() => _BrandSplashState();
+}
+
+class _BrandSplashState extends State<_BrandSplash>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _controller;
+  late Animation<double> _scaleAnimation;
+  late Animation<double> _pulseGlow;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    )..repeat(reverse: true);
+
+    _scaleAnimation = Tween<double>(begin: 0.92, end: 1.05).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeInOutSine),
+    );
+    _pulseGlow = Tween<double>(begin: 0.3, end: 0.85).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeInOutSine),
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -107,51 +127,67 @@ class _BrandSplash extends StatelessWidget {
         child: Stack(
           children: [
             const Positioned(top: -100, right: -70, child: _GlowOrb(size: 280)),
-            const Positioned(
-                bottom: -150, left: -120, child: _GlowOrb(size: 340)),
+            const Positioned(bottom: -150, left: -120, child: _GlowOrb(size: 340)),
             SafeArea(
               child: Center(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(18),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.10),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.22)),
-                      ),
-                      child: const _BrandIcon(size: 112),
+                    AnimatedBuilder(
+                      animation: _controller,
+                      builder: (context, child) {
+                        return Transform.scale(
+                          scale: _scaleAnimation.value,
+                          child: Container(
+                            padding: const EdgeInsets.all(20),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.08),
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFF38BDF8).withValues(alpha: _pulseGlow.value * 0.4),
+                                  blurRadius: 35,
+                                  spreadRadius: 8,
+                                ),
+                              ],
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.25),
+                              ),
+                            ),
+                            child: const _BrandIcon(size: 110),
+                          ),
+                        );
+                      },
                     ),
-                    const SizedBox(height: 22),
+                    const SizedBox(height: 26),
                     const Text(
                       'JIRO MAP',
                       style: TextStyle(
                         color: Colors.white,
-                        fontSize: 22,
+                        fontSize: 24,
                         fontWeight: FontWeight.w900,
-                        letterSpacing: 4,
+                        letterSpacing: 4.5,
                       ),
                     ),
                     const SizedBox(height: 8),
                     Text(
                       'Đi cùng nhau, an tâm hơn.',
                       style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.72),
+                        color: Colors.white.withValues(alpha: 0.75),
                         fontSize: 14,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
-                    const SizedBox(height: 30),
+                    const SizedBox(height: 32),
                     SizedBox(
-                      width: 92,
-                      child: LinearProgressIndicator(
-                        minHeight: 3,
+                      width: 100,
+                      child: ClipRRect(
                         borderRadius: BorderRadius.circular(4),
-                        backgroundColor: Colors.white.withValues(alpha: 0.14),
-                        valueColor: const AlwaysStoppedAnimation<Color>(
-                            Color(0xFF38BDF8)),
+                        child: const LinearProgressIndicator(
+                          minHeight: 3.5,
+                          backgroundColor: Colors.white12,
+                          valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF38BDF8)),
+                        ),
                       ),
                     ),
                   ],
@@ -166,205 +202,380 @@ class _BrandSplash extends StatelessWidget {
 }
 
 class _PermissionIntro extends StatefulWidget {
-  final bool autoRequest;
-  final Future<void> Function() onAllow;
-  final Future<void> Function() onSkip;
-  final Future<void> Function() onAutoRequest;
+  final VoidCallback onFinished;
+  final String permissionAskedKey;
+  final String notificationAskedKey;
 
   const _PermissionIntro({
-    required this.autoRequest,
-    required this.onAllow,
-    required this.onSkip,
-    required this.onAutoRequest,
+    required this.onFinished,
+    required this.permissionAskedKey,
+    required this.notificationAskedKey,
   });
 
   @override
   State<_PermissionIntro> createState() => _PermissionIntroState();
 }
 
-class _PermissionIntroState extends State<_PermissionIntro> {
+class _PermissionIntroState extends State<_PermissionIntro>
+    with SingleTickerProviderStateMixin {
   final LocationService _locationService = LocationService();
-  LocationPermission _permission = LocationPermission.denied;
-  bool _locationEnabled = true;
-  NotificationPermissionState _notificationPermission =
-      NotificationPermissionState.denied;
-  bool _permissionFlowRunning = false;
+  final NotificationPermissionService _notifService = NotificationPermissionService();
+
+  LocationPermission _locationPermission = LocationPermission.denied;
+  bool _locationServiceEnabled = true;
+  NotificationPermissionState _notifPermission = NotificationPermissionState.denied;
+
+  int _currentStep = 0; // 0: Location, 1: Notification, 2: Contacts, 3: Background
+  bool _isAutoAsking = false;
+
+  late AnimationController _animController;
+  late Animation<double> _fadeAnimation;
+  late Animation<Offset> _slideAnimation;
 
   @override
   void initState() {
     super.initState();
-    _loadPermissionState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && widget.autoRequest) _requestPermissionsAutomatically();
-    });
+    _animController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    );
+
+    _fadeAnimation = CurvedAnimation(parent: _animController, curve: Curves.easeOut);
+    _slideAnimation = Tween<Offset>(
+      begin: const Offset(0, 0.08),
+      end: Offset.zero,
+    ).animate(CurvedAnimation(parent: _animController, curve: Curves.easeOutCubic));
+
+    _animController.forward();
+    _initAndStartSequence();
   }
 
-  Future<void> _requestPermissionsAutomatically() async {
-    if (_permissionFlowRunning) return;
-    _permissionFlowRunning = true;
-    await widget.onAutoRequest();
-    await _loadPermissionState();
-    _permissionFlowRunning = false;
+  @override
+  void dispose() {
+    _animController.dispose();
+    super.dispose();
   }
 
-  Future<void> _loadPermissionState() async {
-    final permission = await _locationService.permissionStatus();
-    final enabled = await _locationService.serviceEnabled();
-    final notificationPermission =
-        await NotificationPermissionService().status();
+  Future<void> _refreshState() async {
+    final locStatus = await _locationService.permissionStatus();
+    final svcEnabled = await _locationService.serviceEnabled();
+    final notifStatus = await _notifService.status();
     if (!mounted) return;
     setState(() {
-      _permission = permission;
-      _locationEnabled = enabled;
-      _notificationPermission = notificationPermission;
+      _locationPermission = locStatus;
+      _locationServiceEnabled = svcEnabled;
+      _notifPermission = notifStatus;
     });
   }
 
-  Future<void> _handleLocationTap() async {
-    if (_permissionFlowRunning) return;
-    if (_permission == LocationPermission.deniedForever) {
-      await _locationService.openPermissionSettings();
-      return;
-    }
-    if (!_locationGranted) {
-      _permissionFlowRunning = true;
-      await widget.onAllow();
-      return;
-    }
-    if (!_locationEnabled) {
-      await _locationService.openLocationSettings();
-      return;
-    }
-    _permissionFlowRunning = true;
-    await widget.onAllow();
+  bool get _isLocationGranted =>
+      _locationPermission == LocationPermission.whileInUse ||
+      _locationPermission == LocationPermission.always;
+
+  bool get _isNotifGranted =>
+      _notifPermission == NotificationPermissionState.granted;
+
+  Future<void> _initAndStartSequence() async {
+    await _refreshState();
+    // Bắt đầu chuỗi tự động hỏi lần lượt từ trên xuống dưới
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _runSequentialStep(0);
+    });
   }
 
-  bool get _locationGranted =>
-      _permission == LocationPermission.whileInUse ||
-      _permission == LocationPermission.always;
+  Future<void> _runSequentialStep(int step) async {
+    if (_isAutoAsking || !mounted) return;
+    setState(() {
+      _currentStep = step;
+      _isAutoAsking = true;
+    });
+
+    final prefs = await SharedPreferences.getInstance();
+
+    if (step == 0) {
+      // BƯỚC 1: VỊ TRÍ
+      if (!_isLocationGranted) {
+        await Future.delayed(const Duration(milliseconds: 400));
+        await _locationService.requestPermissionOnce();
+        await prefs.setBool(widget.permissionAskedKey, true);
+        await _refreshState();
+      }
+      // Chuyển sang bước 2
+      if (mounted) {
+        setState(() => _isAutoAsking = false);
+        _runSequentialStep(1);
+      }
+    } else if (step == 1) {
+      // BƯỚC 2: THÔNG BÁO
+      if (!_isNotifGranted) {
+        await Future.delayed(const Duration(milliseconds: 500));
+        await _notifService.request();
+        await prefs.setBool(widget.notificationAskedKey, true);
+        await _refreshState();
+      }
+      // Chuyển sang bước 3 (Danh bạ - Tự động ghi nhận thông tin)
+      if (mounted) {
+        setState(() => _isAutoAsking = false);
+        _runSequentialStep(2);
+      }
+    } else if (step == 2) {
+      // BƯỚC 3: DANH BẠ (Nhắc nhở nhẹ)
+      await Future.delayed(const Duration(milliseconds: 300));
+      if (mounted) {
+        setState(() => _isAutoAsking = false);
+        _runSequentialStep(3);
+      }
+    } else if (step == 3) {
+      // BƯỚC 4: VỊ TRÍ NỀN (Hoàn tất chu trình)
+      await Future.delayed(const Duration(milliseconds: 300));
+      if (mounted) {
+        setState(() {
+          _isAutoAsking = false;
+          _currentStep = 4; // Hoàn thành
+        });
+      }
+    }
+  }
+
+  void _onProceed() {
+    widget.onFinished();
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF7FAFC),
+      backgroundColor: const Color(0xFFF8FAFC),
       body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) => SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
-            child: ConstrainedBox(
-              constraints:
-                  BoxConstraints(minHeight: constraints.maxHeight - 42),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(children: [
-                    const _BrandIcon(size: 34),
-                    const SizedBox(width: 10),
-                    const Text('JIRO MAP',
+        child: FadeTransition(
+          opacity: _fadeAnimation,
+          child: SlideTransition(
+            position: _slideAnimation,
+            child: LayoutBuilder(
+              builder: (context, constraints) => SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: constraints.maxHeight - 42),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Header logo
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(3),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFF0284C7).withValues(alpha: 0.25),
+                                  blurRadius: 10,
+                                  offset: const Offset(0, 3),
+                                ),
+                              ],
+                            ),
+                            child: const _BrandIcon(size: 36),
+                          ),
+                          const SizedBox(width: 10),
+                          const Text(
+                            'JIRO MAP',
+                            style: TextStyle(
+                              color: AppTokens.textPrimary,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 1.8,
+                            ),
+                          ),
+                          const Spacer(),
+                          if (_isAutoAsking)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFE0F2FE),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: const [
+                                  SizedBox(
+                                    width: 12,
+                                    height: 12,
+                                    child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF0284C7)),
+                                  ),
+                                  SizedBox(width: 6),
+                                  Text(
+                                    'Đang cấp quyền...',
+                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF0284C7)),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 30),
+
+                      // Title & Subtitle
+                      const Text(
+                        'Jiro Map cần một số quyền',
                         style: TextStyle(
-                            color: AppTokens.textPrimary,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 1.5)),
-                  ]),
-                  const SizedBox(height: 34),
-                  const Text('Jiro Map cần một số quyền',
-                      style: TextStyle(
                           color: AppTokens.textPrimary,
                           fontSize: 27,
-                          height: 1.1,
+                          height: 1.15,
                           fontWeight: FontWeight.w900,
-                          letterSpacing: -0.5)),
-                  const SizedBox(height: 12),
-                  const Text(
-                      'Bạn luôn kiểm soát quyền truy cập. Jiro Map chỉ xin quyền khi tính năng thực sự cần.',
-                      style: TextStyle(
+                          letterSpacing: -0.5,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      const Text(
+                        'Bạn luôn kiểm soát quyền truy cập. Jiro Map chỉ xin quyền khi tính năng thực sự cần.',
+                        style: TextStyle(
                           color: AppColors.textMuted,
                           fontSize: 15,
-                          height: 1.45)),
-                  const SizedBox(height: 26),
-                  _PermissionRow(
-                    icon: Icons.near_me_rounded,
-                    title: 'Vị trí',
-                    detail: _locationGranted
-                        ? 'Đã sẵn sàng hiển thị vị trí của bạn.'
-                        : _permission == LocationPermission.deniedForever
-                            ? 'Đã bị từ chối. Mở Cài đặt để bật lại.'
-                            : 'Để hiển thị vị trí của bạn trên bản đồ.',
-                    state: _locationGranted
-                        ? 'Đã bật'
-                        : !_locationEnabled
-                            ? 'GPS đang tắt'
-                            : 'Cần bật',
-                    active: _locationGranted,
-                    onTap: _handleLocationTap,
-                  ),
-                  const SizedBox(height: 12),
-                  _PermissionRow(
-                    icon: Icons.notifications_none_rounded,
-                    title: 'Thông báo',
-                    detail: _notificationPermission ==
-                            NotificationPermissionState.granted
-                        ? 'Đã sẵn sàng nhận lời mời và cập nhật.'
-                        : 'Cho phép Jiro Map gửi lời mời và cập nhật quan trọng.',
-                    state: _notificationPermission ==
-                            NotificationPermissionState.granted
-                        ? 'Đã bật'
-                        : _notificationPermission ==
-                                NotificationPermissionState.permanentlyDenied
-                            ? 'Bật trong Cài đặt'
-                            : 'Sẽ hỏi ngay',
-                    active: _notificationPermission ==
-                        NotificationPermissionState.granted,
-                    onTap: () async {
-                      final result =
-                          await NotificationPermissionService().request();
-                      if (mounted) {
-                        setState(() => _notificationPermission = result);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  const _PermissionRow(
-                    icon: Icons.contacts_outlined,
-                    title: 'Danh bạ',
-                    detail: 'Chỉ hỏi khi bạn chủ động chọn mời bạn bè.',
-                    state: 'Chưa cần',
-                    active: false,
-                  ),
-                  const SizedBox(height: 12),
-                  const _PermissionRow(
-                    icon: Icons.public_rounded,
-                    title: 'Vị trí nền',
-                    detail: 'Chỉ dùng khi Jiro Map có theo dõi nền thực sự.',
-                    state: 'Chưa cần',
-                    active: false,
-                  ),
-                  const SizedBox(height: 24),
-                  const _PrivacyNote(),
-                  const SizedBox(height: 24),
-                  SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton.icon(
-                          onPressed: _handleLocationTap,
-                          icon: const Icon(Icons.my_location_rounded, size: 19),
-                          label: const Text('Bật vị trí để bắt đầu',
-                              style: TextStyle(fontWeight: FontWeight.w800)),
+                          height: 1.45,
+                        ),
+                      ),
+                      const SizedBox(height: 26),
+
+                      // 1. VỊ TRÍ
+                      _AnimatedPermissionCard(
+                        icon: Icons.near_me_rounded,
+                        title: 'Vị trí',
+                        detail: _isLocationGranted
+                            ? 'Đã bật thành công để hiển thị trên bản đồ.'
+                            : !_locationServiceEnabled
+                                ? 'GPS đang tắt. Nhấn để bật dịch vụ vị trí.'
+                                : 'Để hiển thị vị trí của bạn trên bản đồ.',
+                        state: _isLocationGranted
+                            ? 'Đã bật'
+                            : !_locationServiceEnabled
+                                ? 'GPS tắt'
+                                : _currentStep == 0
+                                    ? 'Đang hỏi...'
+                                    : 'Cần bật',
+                        active: _isLocationGranted,
+                        isCurrentStep: _currentStep == 0,
+                        onTap: () async {
+                          if (_locationPermission == LocationPermission.deniedForever) {
+                            await _locationService.openPermissionSettings();
+                          } else if (!_locationServiceEnabled) {
+                            await _locationService.openLocationSettings();
+                          } else {
+                            await _runSequentialStep(0);
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 14),
+
+                      // 2. THÔNG BÁO
+                      _AnimatedPermissionCard(
+                        icon: Icons.notifications_none_rounded,
+                        title: 'Thông báo',
+                        detail: _isNotifGranted
+                            ? 'Đã sẵn sàng nhận tin nhắn và cập nhật vị trí bạn bè.'
+                            : 'Cho phép Jiro Map gửi lời mời và cập nhật quan trọng.',
+                        state: _isNotifGranted
+                            ? 'Đã bật'
+                            : _currentStep == 1
+                                ? 'Đang hỏi...'
+                                : 'Sẽ hỏi ngay',
+                        active: _isNotifGranted,
+                        isCurrentStep: _currentStep == 1,
+                        onTap: () async {
+                          await _runSequentialStep(1);
+                        },
+                      ),
+                      const SizedBox(height: 14),
+
+                      // 3. DANH BẠ
+                      _AnimatedPermissionCard(
+                        icon: Icons.contacts_outlined,
+                        title: 'Danh bạ',
+                        detail: 'Chỉ hỏi khi bạn chủ động chọn mời bạn bè.',
+                        state: 'Chưa cần',
+                        active: false,
+                        isCurrentStep: _currentStep == 2,
+                        onTap: () {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Quyền danh bạ sẽ chỉ kích hoạt khi bạn tìm bạn bè.'),
+                              duration: Duration(seconds: 2),
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 14),
+
+                      // 4. VỊ TRÍ NỀN
+                      _AnimatedPermissionCard(
+                        icon: Icons.public_rounded,
+                        title: 'Vị trí nền',
+                        detail: 'Chỉ dùng khi Jiro Map có tính năng theo dõi nền thực sự.',
+                        state: 'Chưa cần',
+                        active: false,
+                        isCurrentStep: _currentStep == 3,
+                        onTap: () {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Quyền vị trí nền luôn được bảo mật theo phiên sử dụng.'),
+                              duration: Duration(seconds: 2),
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 24),
+
+                      // Privacy note
+                      const _PrivacyNote(),
+                      const SizedBox(height: 24),
+
+                      // Action button
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 350),
+                        curve: Curves.easeOutCubic,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(18),
+                          boxShadow: [
+                            BoxShadow(
+                              color: (_isLocationGranted ? const Color(0xFF0284C7) : AppColors.primary)
+                                  .withValues(alpha: 0.35),
+                              blurRadius: 18,
+                              offset: const Offset(0, 6),
+                            ),
+                          ],
+                        ),
+                        child: ElevatedButton.icon(
+                          onPressed: _onProceed,
+                          icon: Icon(
+                            _isLocationGranted ? Icons.explore_rounded : Icons.my_location_rounded,
+                            size: 20,
+                          ),
+                          label: Text(
+                            _isLocationGranted ? 'Vào bản đồ ngay' : 'Bật vị trí để bắt đầu',
+                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                          ),
                           style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.primary,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(vertical: 16),
-                              shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(16)),
-                              elevation: 0))),
-                  const SizedBox(height: 4),
-                  TextButton(
-                      onPressed: widget.onSkip,
-                      child: const Text('Tiếp tục không bật vị trí',
+                            backgroundColor: _isLocationGranted ? const Color(0xFF0284C7) : AppColors.primary,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                            elevation: 0,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      TextButton(
+                        onPressed: _onProceed,
+                        child: const Text(
+                          'Tiếp tục không bật vị trí',
                           style: TextStyle(
-                              color: AppColors.textMuted,
-                              fontWeight: FontWeight.w600))),
-                ],
+                            color: AppColors.textMuted,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -374,82 +585,146 @@ class _PermissionIntroState extends State<_PermissionIntro> {
   }
 }
 
-class _PermissionRow extends StatelessWidget {
+class _AnimatedPermissionCard extends StatelessWidget {
   final IconData icon;
   final String title;
   final String detail;
   final String state;
   final bool active;
-  final VoidCallback? onTap;
+  final bool isCurrentStep;
+  final VoidCallback onTap;
 
-  const _PermissionRow({
+  const _AnimatedPermissionCard({
     required this.icon,
     required this.title,
     required this.detail,
     required this.state,
     required this.active,
-    this.onTap,
+    required this.isCurrentStep,
+    required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final color = active ? AppColors.primary : AppColors.textMuted;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-              color:
-                  active ? const Color(0xFFBAE6FD) : const Color(0xFFE2E8F0)),
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOutCubic,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: isCurrentStep
+              ? const Color(0xFF38BDF8)
+              : active
+                  ? const Color(0xFFBAE6FD)
+                  : const Color(0xFFE2E8F0),
+          width: isCurrentStep ? 2.0 : 1.0,
         ),
-        child: Row(children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: active ? const Color(0xFFE0F2FE) : const Color(0xFFF1F5F9),
-              borderRadius: BorderRadius.circular(13),
-            ),
-            child: Icon(icon, color: color, size: 21),
+        boxShadow: [
+          BoxShadow(
+            color: isCurrentStep
+                ? const Color(0xFF38BDF8).withValues(alpha: 0.18)
+                : active
+                    ? const Color(0xFF0284C7).withValues(alpha: 0.08)
+                    : Colors.black.withValues(alpha: 0.03),
+            blurRadius: isCurrentStep ? 16 : 8,
+            offset: const Offset(0, 3),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-              child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(children: [
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(20),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Row(
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 300),
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: active
+                        ? const Color(0xFFE0F2FE)
+                        : isCurrentStep
+                            ? const Color(0xFFF0F9FF)
+                            : const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(
+                    icon,
+                    color: active
+                        ? const Color(0xFF0284C7)
+                        : isCurrentStep
+                            ? const Color(0xFF0284C7)
+                            : AppColors.textMuted,
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 14),
                 Expanded(
-                    child: Text(title,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              title,
+                              style: const TextStyle(
+                                color: AppTokens.textPrimary,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          AnimatedDefaultTextStyle(
+                            duration: const Duration(milliseconds: 250),
+                            style: TextStyle(
+                              color: active
+                                  ? const Color(0xFF0284C7)
+                                  : isCurrentStep
+                                      ? const Color(0xFF0369A1)
+                                      : AppColors.textMuted,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                            child: Text(state),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        detail,
                         style: const TextStyle(
-                            color: AppTokens.textPrimary,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800))),
-                Text(state,
-                    style: TextStyle(
-                        color: color,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800)),
-              ]),
-              const SizedBox(height: 3),
-              Text(detail,
-                  style: const TextStyle(
-                      color: AppColors.textMuted, fontSize: 12, height: 1.3)),
-            ],
-          )),
-          if (onTap != null) ...[
-            const SizedBox(width: 8),
-            Icon(
-                active
-                    ? Icons.check_circle_rounded
-                    : Icons.arrow_forward_ios_rounded,
-                color: active ? AppColors.primary : AppColors.textMuted,
-                size: 18),
-          ],
-        ]),
+                          color: AppColors.textMuted,
+                          fontSize: 12.5,
+                          height: 1.35,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Icon(
+                  active
+                      ? Icons.check_circle_rounded
+                      : isCurrentStep
+                          ? Icons.arrow_forward_ios_rounded
+                          : Icons.chevron_right_rounded,
+                  color: active
+                      ? const Color(0xFF0284C7)
+                      : isCurrentStep
+                          ? const Color(0xFF0369A1)
+                          : const Color(0xFFCBD5E1),
+                  size: active ? 22 : 18,
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -463,19 +738,22 @@ class _PrivacyNote extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFFE2E8F0))),
-      child: const Row(children: [
-        Icon(Icons.verified_user_outlined,
-            color: AppColors.accentBlue, size: 20),
-        SizedBox(width: 10),
-        Expanded(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: const Row(
+        children: [
+          Icon(Icons.verified_user_outlined, color: AppColors.accentBlue, size: 20),
+          SizedBox(width: 10),
+          Expanded(
             child: Text(
-                'Jiro Map chỉ dùng vị trí để hiển thị và chia sẻ theo lựa chọn của bạn. Bạn sẽ chỉ thấy lời hỏi quyền này một lần.',
-                style: TextStyle(
-                    fontSize: 12, height: 1.35, color: AppColors.textMuted)))
-      ]),
+              'Jiro Map chỉ dùng vị trí để hiển thị và chia sẻ theo lựa chọn của bạn. Bạn luôn có thể chỉnh lại trong Cài đặt.',
+              style: TextStyle(fontSize: 12, height: 1.35, color: AppColors.textMuted),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -487,15 +765,16 @@ class _GlowOrb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
           shape: BoxShape.circle,
           color: const Color(0x2238BDF8),
           boxShadow: const [
-            BoxShadow(
-                color: Color(0x4438BDF8), blurRadius: 90, spreadRadius: 20)
-          ]));
+            BoxShadow(color: Color(0x4438BDF8), blurRadius: 90, spreadRadius: 20),
+          ],
+        ),
+      );
 }
 
 class _BrandIcon extends StatelessWidget {

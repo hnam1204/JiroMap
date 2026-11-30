@@ -39,7 +39,7 @@ class JiroBottomActions extends StatelessWidget {
   }
 }
 
-class _BottomAction extends StatelessWidget {
+class _BottomAction extends StatefulWidget {
   final IconData icon;
   final String label;
   final bool emphasized;
@@ -53,64 +53,83 @@ class _BottomAction extends StatelessWidget {
   });
 
   @override
+  State<_BottomAction> createState() => _BottomActionState();
+}
+
+class _BottomActionState extends State<_BottomAction> {
+  bool _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
-    final size = emphasized ? 72.0 : 58.0;
+    final size = widget.emphasized ? 72.0 : 58.0;
     return Semantics(
       button: true,
-      label: label,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(38),
-        child: SizedBox(
-          width: 92,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: size,
-                height: size,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: emphasized ? AppColors.accentBlue : Colors.white,
-                  gradient: emphasized
-                      ? const LinearGradient(
-                          colors: [Color(0xFF38BDF8), Color(0xFF2563EB)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        )
-                      : null,
-                  boxShadow: [
-                    BoxShadow(
-                      color: emphasized
-                          ? const Color(0x442563EB)
-                          : AppColors.ambientShadow,
-                      blurRadius: emphasized ? 16 : 10,
-                      offset: const Offset(0, 5),
-                    ),
-                  ],
+      label: widget.label,
+      child: GestureDetector(
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) {
+          setState(() => _pressed = false);
+          widget.onTap();
+        },
+        onTapCancel: () => setState(() => _pressed = false),
+        child: AnimatedScale(
+          scale: _pressed ? 0.88 : 1.0,
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOutCubic,
+          child: SizedBox(
+            width: 92,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: size,
+                  height: size,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: widget.emphasized ? AppColors.accentBlue : Colors.white,
+                    gradient: widget.emphasized
+                        ? const LinearGradient(
+                            colors: [Color(0xFF38BDF8), Color(0xFF2563EB)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          )
+                        : null,
+                    boxShadow: [
+                      BoxShadow(
+                        color: widget.emphasized
+                            ? const Color(0x552563EB)
+                            : AppColors.ambientShadow,
+                        blurRadius: widget.emphasized ? 20 : 12,
+                        spreadRadius: widget.emphasized ? 2 : 0,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                  child: Icon(
+                    widget.icon,
+                    color: widget.emphasized ? Colors.white : AppColors.accentBlue,
+                    size: widget.emphasized ? 28 : 25,
+                  ),
                 ),
-                child: Icon(icon,
-                    color: emphasized ? Colors.white : AppColors.accentBlue,
-                    size: emphasized ? 27 : 25),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: AppTokens.textSecondary,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  shadows: [
-                    Shadow(
-                      color: Colors.white,
-                      blurRadius: 4,
-                    ),
-                  ],
+                const SizedBox(height: 6),
+                Text(
+                  widget.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppTokens.textSecondary,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    shadows: [
+                      Shadow(
+                        color: Colors.white,
+                        blurRadius: 4,
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

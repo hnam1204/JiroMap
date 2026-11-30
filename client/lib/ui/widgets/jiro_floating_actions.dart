@@ -28,31 +28,50 @@ class JiroFloatingActions extends StatelessWidget {
   }
 }
 
-class _FloatingAction extends StatelessWidget {
+class _FloatingAction extends StatefulWidget {
   final IconData icon;
   final String label;
   final VoidCallback onTap;
 
-  const _FloatingAction(
-      {required this.icon, required this.label, required this.onTap});
+  const _FloatingAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  State<_FloatingAction> createState() => _FloatingActionState();
+}
+
+class _FloatingActionState extends State<_FloatingAction> {
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      label: label,
-      child: Material(
-        color: AppColors.glassSurfaceLight,
-        shape: const CircleBorder(),
-        elevation: 3,
-        shadowColor: AppColors.ambientShadow,
-        child: InkWell(
-          onTap: onTap,
-          customBorder: const CircleBorder(),
-          child: SizedBox(
-            width: AppTokens.minTouchTarget + 8,
-            height: AppTokens.minTouchTarget + 8,
-            child: Icon(icon, color: AppColors.accentBlue, size: 25),
+      label: widget.label,
+      child: GestureDetector(
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) {
+          setState(() => _pressed = false);
+          widget.onTap();
+        },
+        onTapCancel: () => setState(() => _pressed = false),
+        child: AnimatedScale(
+          scale: _pressed ? 0.90 : 1.0,
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOutCubic,
+          child: Material(
+            color: AppColors.glassSurfaceLight,
+            shape: const CircleBorder(),
+            elevation: 3,
+            shadowColor: AppColors.ambientShadow,
+            child: SizedBox(
+              width: AppTokens.minTouchTarget + 8,
+              height: AppTokens.minTouchTarget + 8,
+              child: Icon(widget.icon, color: AppColors.accentBlue, size: 25),
+            ),
           ),
         ),
       ),
