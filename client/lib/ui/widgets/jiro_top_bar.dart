@@ -5,15 +5,19 @@ import '../../core/theme/app_tokens.dart';
 class JiroTopBar extends StatelessWidget {
   final String userId;
   final bool isOnline;
+  final bool isHuflit;
   final VoidCallback onNotifications;
   final VoidCallback onProfile;
+  final VoidCallback? onHuflitLogin;
 
   const JiroTopBar({
     super.key,
     required this.userId,
     required this.isOnline,
+    this.isHuflit = false,
     required this.onNotifications,
     required this.onProfile,
+    this.onHuflitLogin,
   });
 
   @override
@@ -30,6 +34,32 @@ class JiroTopBar extends StatelessWidget {
           children: [
             _BrandPill(),
             const Spacer(),
+            if (onHuflitLogin != null) ...[
+              Semantics(
+                button: true,
+                label: isHuflit ? 'Đã xác thực HUFLIT' : 'Đăng nhập sinh viên HUFLIT',
+                child: Material(
+                  color: isHuflit ? const Color(0xFFE0F2FE) : AppColors.glassSurfaceLight,
+                  shape: const CircleBorder(),
+                  elevation: 2,
+                  shadowColor: AppColors.ambientShadow,
+                  child: InkWell(
+                    onTap: onHuflitLogin,
+                    customBorder: const CircleBorder(),
+                    child: SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: Icon(
+                        isHuflit ? Icons.school_rounded : Icons.school_outlined,
+                        color: isHuflit ? const Color(0xFF0284C7) : AppTokens.textPrimary,
+                        size: 22,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
             _RoundAction(
               icon: Icons.notifications_outlined,
               label: 'Thông báo',

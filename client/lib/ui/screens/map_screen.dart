@@ -6,6 +6,7 @@ import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/utils/toast_service.dart';
 import '../../models/connection_config.dart';
+import '../../models/session_credential.dart';
 import '../../models/telemetry_data.dart';
 import '../../services/location_service.dart';
 import '../../services/map_marker_service.dart';
@@ -16,6 +17,7 @@ import '../widgets/jiro_floating_actions.dart';
 import '../widgets/jiro_top_bar.dart';
 import '../widgets/chat_sheet.dart';
 import '../widgets/friend_status_card.dart';
+import '../widgets/huflit_login_dialog.dart';
 import '../widgets/scratch_map_dialog.dart';
 import '../widgets/settings_dialog.dart';
 
@@ -50,6 +52,7 @@ class _MapScreenState extends State<MapScreen> {
   Timer? _friendExpiryTimer;
   DateTime? _lastTelemetrySentAt;
   String? _sessionToken;
+  SessionCredential? _currentCredential;
 
   @override
   void initState() {
@@ -87,6 +90,7 @@ class _MapScreenState extends State<MapScreen> {
       final credential = cached ??
           await _sessionService.create(endpoint: AppConstants.sessionEndpoint);
       if (!mounted) return;
+      _currentCredential = credential;
       _sessionToken = credential.token;
       _config.myId = credential.userId;
       _connectSocket();
@@ -235,6 +239,42 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
+  void _openHuflitLogin() {
+    showDialog(
+      context: context,
+      builder: (_) => HuflitLoginDialog(
+        currentCredential: _currentCredential,
+        onLoginSuccess: (cred) {
+          setState(() {
+            _currentCredential = cred;
+            _sessionToken = cred.token;
+            _config.myId = cred.userId;
+          });
+          _socketService.disconnect();
+          _connectSocket();
+          ToastService.show(
+            context,
+            message: 'Đã xác thực sinh viên: ${cred.fullName ?? cred.studentId}',
+            icon: Icons.verified_user_rounded,
+          );
+        },
+        onLogout: () async {
+          setState(() {
+            _currentCredential = null;
+          });
+          await _bootstrapSession();
+          if (mounted) {
+            ToastService.show(
+              context,
+              message: 'Đã đăng xuất tài khoản sinh viên',
+              icon: Icons.logout_rounded,
+            );
+          }
+        },
+      ),
+    );
+  }
+
   void _openSettings() {
     showDialog(
       context: context,
@@ -340,14 +380,16 @@ class _MapScreenState extends State<MapScreen> {
             left: 0,
             right: 0,
             child: JiroTopBar(
-              userId: _config.myId,
+              userId: _currentCredential?.studentId ?? _config.myId,
               isOnline: _isConnected,
+              isHuflit: _currentCredential?.isHuflit ?? false,
               onNotifications: () => ToastService.toggle(
                 context,
                 message: 'Không có thông báo mới',
                 icon: Icons.notifications_outlined,
               ),
               onProfile: _openSettings,
+              onHuflitLogin: _openHuflitLogin,
             ),
           ),
 

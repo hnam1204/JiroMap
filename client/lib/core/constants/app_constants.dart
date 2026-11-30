@@ -26,4 +26,10 @@ class AppConstants {
     final scheme = uri.scheme == 'wss' ? 'https' : 'http';
     return uri.replace(scheme: scheme, path: '/api/session');
   }
+
+  static Uri get huflitVerifyEndpoint {
+    final uri = Uri.parse(defaultServerUrl);
+    final scheme = uri.scheme == 'wss' ? 'https' : 'http';
+    return uri.replace(scheme: scheme, path: '/api/huflit/verify');
+  }
 }

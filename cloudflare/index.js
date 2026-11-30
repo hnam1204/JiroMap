@@ -30,11 +30,24 @@ async function signSession(body, secret) {
   return base64UrlEncode(String.fromCharCode(...new Uint8Array(signature)));
 }
 
-async function createSession(secret) {
+async function createSession(secret, extra = {}) {
   if (!secret) return null;
-  const payload = { sub: `u_${crypto.randomUUID().replaceAll('-', '')}`, exp: Date.now() + SESSION_TTL_MS };
+  const payload = {
+    sub: extra.userId || `u_${crypto.randomUUID().replaceAll('-', '')}`,
+    studentId: extra.studentId || null,
+    fullName: extra.fullName || null,
+    isHuflit: Boolean(extra.isHuflit),
+    exp: Date.now() + SESSION_TTL_MS,
+  };
   const body = base64UrlEncode(JSON.stringify(payload));
-  return { token: `${body}.${await signSession(body, secret)}`, userId: payload.sub, expiresAt: new Date(payload.exp).toISOString() };
+  return {
+    token: `${body}.${await signSession(body, secret)}`,
+    userId: payload.sub,
+    studentId: payload.studentId,
+    fullName: payload.fullName,
+    isHuflit: payload.isHuflit,
+    expiresAt: new Date(payload.exp).toISOString(),
+  };
 }
 
 async function verifySession(token, secret) {
@@ -50,8 +63,56 @@ async function verifySession(token, secret) {
   if (different !== 0) return null;
   try {
     const payload = JSON.parse(base64UrlDecode(body));
-    return payload.sub && payload.exp > Date.now() ? { userId: payload.sub } : null;
+    return payload.sub && payload.exp > Date.now() ? payload : null;
   } catch (_) { return null; }
+}
+
+async function verifyHuflitPortal(username, password) {
+  const loginUrl = 'https://portal.huflit.edu.vn/Login';
+  const postBody = new URLSearchParams({
+    txtTaiKhoan: username,
+    txtMatKhau: password,
+  }).toString();
+
+  const response = await fetch(loginUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    },
+    body: postBody,
+    redirect: 'manual',
+  });
+
+  // Nếu sai thông tin: Portal trả 200 kèm dòng chữ "Tên đăng nhập hoặc mật khẩu không chính xác"
+  // Nếu đúng: Portal trả 302 Redirect hoặc 200 kèm Set-Cookie hợp lệ và chuyển sang /Home
+  const setCookie = response.headers.get('set-cookie') || '';
+  const location = response.headers.get('location') || '';
+  const text = await response.text();
+
+  if (text.includes('kh&#244;ng ch&#237;nh x&#225;c') || text.includes('không chính xác')) {
+    return { success: false, error: 'Tên đăng nhập hoặc mật khẩu không chính xác' };
+  }
+
+  // Nếu có redirect sang Home hoặc trang quản lý hoặc không bị báo lỗi
+  if (response.status === 302 || response.status === 200) {
+    // Trích xuất họ tên sinh viên nếu có trong text
+    let fullName = null;
+    const nameMatch = text.match(/<span[^>]*id=["']lblHoTen["'][^>]*>(.*?)<\/span>/i) ||
+                      text.match(/class=["']username["'][^>]*>(.*?)<\/span>/i) ||
+                      text.match(/welcome[^>]*>(.*?)<\//i);
+    if (nameMatch && nameMatch[1]) {
+      fullName = nameMatch[1].trim();
+    }
+
+    return {
+      success: true,
+      studentId: username.trim(),
+      fullName: fullName || username.trim(),
+    };
+  }
+
+  return { success: false, error: 'Không thể kết nối đến cổng Portal HUFLIT' };
 }
 
 export default {
@@ -75,6 +136,52 @@ export default {
       const session = await createSession(env.JIROMAP_SESSION_SECRET);
       if (!session) return new Response(JSON.stringify({ error: 'Session service unavailable' }), { status: 503, headers: jsonHeaders });
       return new Response(JSON.stringify(session), { headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' } });
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/huflit/verify') {
+      try {
+        const body = await request.json();
+        const { username, password } = body;
+        if (!username || !password) {
+          return new Response(JSON.stringify({ error: 'Vui lòng cung cấp đầy đủ tên đăng nhập và mật khẩu' }), {
+            status: 400,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+
+        const verifyResult = await verifyHuflitPortal(username, password);
+        if (!verifyResult.success) {
+          return new Response(JSON.stringify({ error: verifyResult.error }), {
+            status: 401,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+
+        // Tạo session chính thức có định danh sinh viên
+        const session = await createSession(env.JIROMAP_SESSION_SECRET, {
+          userId: `sv_${verifyResult.studentId}`,
+          studentId: verifyResult.studentId,
+          fullName: verifyResult.fullName,
+          isHuflit: true,
+        });
+
+        return new Response(JSON.stringify({
+          success: true,
+          session,
+          student: {
+            studentId: verifyResult.studentId,
+            fullName: verifyResult.fullName,
+            isHuflit: true,
+          },
+        }), {
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: 'Lỗi xử lý xác thực: ' + err.message }), {
+          status: 500,
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      }
     }
 
     // ========================================================

@@ -2,11 +2,17 @@ class SessionCredential {
   final String token;
   final String userId;
   final DateTime expiresAt;
+  final String? studentId;
+  final String? fullName;
+  final bool isHuflit;
 
   const SessionCredential({
     required this.token,
     required this.userId,
     required this.expiresAt,
+    this.studentId,
+    this.fullName,
+    this.isHuflit = false,
   });
 
   factory SessionCredential.fromJson(Map<String, dynamic> json) {
@@ -20,6 +26,9 @@ class SessionCredential {
       token: token,
       userId: userId,
       expiresAt: expiresAt.toUtc(),
+      studentId: json['studentId']?.toString(),
+      fullName: json['fullName']?.toString(),
+      isHuflit: json['isHuflit'] == true,
     );
   }
 

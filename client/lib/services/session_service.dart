@@ -8,6 +8,9 @@ class SessionService {
   static const _tokenKey = 'jiromap.session.token';
   static const _userIdKey = 'jiromap.session.user_id';
   static const _expiresAtKey = 'jiromap.session.expires_at';
+  static const _studentIdKey = 'jiromap.session.student_id';
+  static const _fullNameKey = 'jiromap.session.full_name';
+  static const _isHuflitKey = 'jiromap.session.is_huflit';
   static const _legacyTokenKey = 'jiromap.session.token';
   static const FlutterSecureStorage _secureStorage = FlutterSecureStorage();
 
@@ -26,6 +29,9 @@ class SessionService {
       token: token,
       userId: userId,
       expiresAt: expiresAt.toUtc(),
+      studentId: preferences.getString(_studentIdKey),
+      fullName: preferences.getString(_fullNameKey),
+      isHuflit: preferences.getBool(_isHuflitKey) ?? false,
     );
     if (credential.isExpired) {
       await clearCached();
@@ -43,6 +49,11 @@ class SessionService {
     final credential = SessionCredential.fromJson(
       jsonDecode(response.body) as Map<String, dynamic>,
     );
+    await saveCredential(credential);
+    return credential;
+  }
+
+  Future<void> saveCredential(SessionCredential credential) async {
     final preferences = await SharedPreferences.getInstance();
     await Future.wait([
       _secureStorage.write(key: _tokenKey, value: credential.token),
@@ -51,10 +62,18 @@ class SessionService {
         _expiresAtKey,
         credential.expiresAt.toIso8601String(),
       ),
+      if (credential.studentId != null)
+        preferences.setString(_studentIdKey, credential.studentId!)
+      else
+        preferences.remove(_studentIdKey),
+      if (credential.fullName != null)
+        preferences.setString(_fullNameKey, credential.fullName!)
+      else
+        preferences.remove(_fullNameKey),
+      preferences.setBool(_isHuflitKey, credential.isHuflit),
     ]);
     // Remove the pre-hardening preferences entry if an older build created it.
     await preferences.remove(_legacyTokenKey);
-    return credential;
   }
 
   Future<void> clearCached() async {
@@ -67,6 +86,9 @@ class SessionService {
     await Future.wait([
       preferences.remove(_userIdKey),
       preferences.remove(_expiresAtKey),
+      preferences.remove(_studentIdKey),
+      preferences.remove(_fullNameKey),
+      preferences.remove(_isHuflitKey),
       preferences.remove(_legacyTokenKey),
     ]);
   }
