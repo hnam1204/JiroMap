@@ -5,3 +5,6 @@ client/android/*.keystore
 client/android/key.properties
 .env
 .env.*
+
+.wrangler/
+cloudflare/.wrangler/

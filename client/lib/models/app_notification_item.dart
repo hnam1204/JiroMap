@@ -2,6 +2,7 @@ enum AppNotificationType {
   chat,
   friendRequest,
   proximity,
+  nudge,
   system,
 }
 

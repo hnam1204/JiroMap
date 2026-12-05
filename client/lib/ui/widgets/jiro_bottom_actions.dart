@@ -1,135 +1,160 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import '../../core/constants/app_colors.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../services/haptic_motion_service.dart';
+import 'tactile_motion.dart';
 
 class JiroBottomActions extends StatelessWidget {
   final VoidCallback onPlaces;
   final VoidCallback onChat;
   final VoidCallback onFriends;
+  final bool darkMode;
 
   const JiroBottomActions({
     super.key,
     required this.onPlaces,
     required this.onChat,
     required this.onFriends,
+    this.darkMode = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        _BottomAction(
-            icon: Icons.map_outlined, label: 'Khám phá', onTap: onPlaces),
-        _BottomAction(
-          icon: Icons.chat_bubble_outline_rounded,
-          label: 'Trò chuyện',
-          emphasized: true,
-          onTap: () {
-            HapticFeedback.mediumImpact();
-            onChat();
-          },
-        ),
-        _BottomAction(
-            icon: Icons.groups_outlined, label: 'Bạn bè', onTap: onFriends),
-      ],
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 332),
+      child: Stack(
+        alignment: Alignment.bottomCenter,
+        clipBehavior: Clip.none,
+        children: [
+          GlassSurface(
+            borderRadius: BorderRadius.circular(34),
+            blurSigma: 16,
+            darkMode: darkMode,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                _DockTabAction(
+                  icon: Icons.map_outlined,
+                  label: 'Khám phá',
+                  darkMode: darkMode,
+                  onTap: onPlaces,
+                ),
+                const SizedBox(width: 78),
+                _DockTabAction(
+                  icon: Icons.groups_outlined,
+                  label: 'Bạn bè',
+                  darkMode: darkMode,
+                  onTap: onFriends,
+                ),
+              ],
+            ),
+          ),
+          Positioned(
+            top: -14,
+            child: Semantics(
+              button: true,
+              label: 'Trò chuyện',
+              child: SpringPressButton(
+                pressedScale: 0.86,
+                enableHaptic: false,
+                onTap: () {
+                  HapticMotionService.instance.tapMedium();
+                  onChat();
+                },
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 62,
+                      height: 62,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF38BDF8), Color(0xFF2563EB)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.72),
+                          width: 2.0,
+                        ),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x552563EB),
+                            blurRadius: 18,
+                            offset: Offset(0, 6),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.chat_bubble_outline_rounded,
+                        color: Colors.white,
+                        size: 27,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'Trò chuyện',
+                      style: TextStyle(
+                        color: darkMode
+                            ? AppTokens.textWhite
+                            : AppTokens.textPrimary,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
 
-class _BottomAction extends StatefulWidget {
+class _DockTabAction extends StatelessWidget {
   final IconData icon;
   final String label;
-  final bool emphasized;
+  final bool darkMode;
   final VoidCallback onTap;
 
-  const _BottomAction({
+  const _DockTabAction({
     required this.icon,
     required this.label,
+    required this.darkMode,
     required this.onTap,
-    this.emphasized = false,
   });
 
   @override
-  State<_BottomAction> createState() => _BottomActionState();
-}
-
-class _BottomActionState extends State<_BottomAction> {
-  bool _pressed = false;
-
-  @override
   Widget build(BuildContext context) {
-    final size = widget.emphasized ? 72.0 : 58.0;
+    final fg = darkMode ? AppTokens.textWhite : AppTokens.textPrimary;
     return Semantics(
       button: true,
-      label: widget.label,
-      child: GestureDetector(
-        onTapDown: (_) => setState(() => _pressed = true),
-        onTapUp: (_) {
-          setState(() => _pressed = false);
-          widget.onTap();
-        },
-        onTapCancel: () => setState(() => _pressed = false),
-        child: AnimatedScale(
-          scale: _pressed ? 0.88 : 1.0,
-          duration: const Duration(milliseconds: 140),
-          curve: Curves.easeOutCubic,
-          child: SizedBox(
-            width: 92,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: size,
-                  height: size,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: widget.emphasized ? AppColors.accentBlue : Colors.white,
-                    gradient: widget.emphasized
-                        ? const LinearGradient(
-                            colors: [Color(0xFF38BDF8), Color(0xFF2563EB)],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          )
-                        : null,
-                    boxShadow: [
-                      BoxShadow(
-                        color: widget.emphasized
-                            ? const Color(0x552563EB)
-                            : AppColors.ambientShadow,
-                        blurRadius: widget.emphasized ? 20 : 12,
-                        spreadRadius: widget.emphasized ? 2 : 0,
-                        offset: const Offset(0, 6),
-                      ),
-                    ],
-                  ),
-                  child: Icon(
-                    widget.icon,
-                    color: widget.emphasized ? Colors.white : AppColors.accentBlue,
-                    size: widget.emphasized ? 28 : 25,
-                  ),
+      label: label,
+      child: SpringPressButton(
+        pressedScale: 0.88,
+        onTap: onTap,
+        child: SizedBox(
+          width: 88,
+          height: 50,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, color: fg, size: 22),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: fg,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  widget.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: AppTokens.textSecondary,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    shadows: [
-                      Shadow(
-                        color: Colors.white,
-                        blurRadius: 4,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

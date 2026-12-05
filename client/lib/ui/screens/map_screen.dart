@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
@@ -7,11 +8,14 @@ import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/utils/toast_service.dart';
 import '../../models/app_notification_item.dart';
+import '../../models/app_role.dart';
 import '../../models/app_update_info.dart';
 import '../../models/connection_config.dart';
 import '../../models/session_credential.dart';
 import '../../models/telemetry_data.dart';
 import '../../services/app_update_service.dart';
+import '../../services/haptic_motion_service.dart';
+import '../../services/huflit_auth_service.dart';
 import '../../services/local_notification_service.dart';
 import '../../services/location_service.dart';
 import '../../services/map_marker_service.dart';
@@ -27,10 +31,13 @@ import '../widgets/huflit_login_dialog.dart';
 import '../widgets/notification_sheet.dart';
 import '../widgets/scratch_map_dialog.dart';
 import '../widgets/settings_dialog.dart';
+import '../widgets/tactile_motion.dart';
 import '../widgets/update_banner.dart';
 
 class MapScreen extends StatefulWidget {
-  const MapScreen({super.key});
+  final SessionCredential? initialCredential;
+
+  const MapScreen({super.key, this.initialCredential});
 
   @override
   State<MapScreen> createState() => _MapScreenState();
@@ -44,6 +51,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   final MapMarkerService _markerService = MapMarkerService();
   final SessionService _sessionService = SessionService();
   final AppUpdateService _updateService = AppUpdateService();
+  final ShakeController _hudShakeController = ShakeController();
+  final ShockwaveController _shockwaveController = ShockwaveController();
 
   final ConnectionConfig _config = ConnectionConfig(
     myId: AppConstants.defaultMyId,
@@ -57,6 +66,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   bool _hasCenteredOnUser = false;
   bool _styleLoaded = false;
   LatLng? _userInitialLatLng;
+  double _cameraBearingDeg = 0.0;
+  bool _mapBumpActive = false;
 
   Position? _myCurrentPosition;
   TelemetryData? _friendData;
@@ -77,8 +88,15 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     unawaited(LocalNotificationService.instance.initialize());
-    // The map must remain interactive while an anonymous session is issued.
-    unawaited(_bootstrapSession());
+    if (widget.initialCredential != null) {
+      _currentCredential = widget.initialCredential;
+      _sessionToken = widget.initialCredential!.token;
+      _config.myId = widget.initialCredential!.userId;
+      _connectSocket();
+    } else {
+      // The map must remain interactive while an anonymous session is issued.
+      unawaited(_bootstrapSession());
+    }
     unawaited(_checkForUpdates());
     unawaited(_refreshBatteryLevel());
     _bootstrapLocationAndApp();
@@ -90,6 +108,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     _locationService.stopTracking();
     _friendExpiryTimer?.cancel();
     _socketService.disconnect();
+    _hudShakeController.dispose();
+    _shockwaveController.dispose();
     super.dispose();
   }
 
@@ -281,14 +301,20 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         }
         final myPos = _myCurrentPosition;
         if (myPos != null) {
-          unawaited(LocalNotificationService.instance.maybeNotifyProximity(
-            friendId: data.userId,
-            myLat: myPos.latitude,
-            myLng: myPos.longitude,
-            friendLat: data.lat,
-            friendLng: data.lng,
-            isInBackground: _isInBackground,
-          ));
+          unawaited(() async {
+            final before = LocalNotificationService.instance.history.value.length;
+            await LocalNotificationService.instance.maybeNotifyProximity(
+              friendId: data.userId,
+              myLat: myPos.latitude,
+              myLng: myPos.longitude,
+              friendLat: data.lat,
+              friendLng: data.lng,
+              isInBackground: _isInBackground,
+            );
+            if (LocalNotificationService.instance.history.value.length > before) {
+              unawaited(HapticMotionService.instance.vibrateProximity());
+            }
+          }());
         }
       },
       onChatMessage: (msg) {
@@ -301,6 +327,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           showSystemBanner: _isInBackground,
         ));
         if (!_isInBackground) {
+          unawaited(HapticMotionService.instance.tapMedium());
           ToastService.show(
             context,
             message: '${msg.fromUserId}: ${msg.text}',
@@ -324,6 +351,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           showSystemBanner: _isInBackground,
         ));
         if (!_isInBackground) {
+          unawaited(HapticMotionService.instance.vibrateSuccess());
           ToastService.show(
             context,
             message: title,
@@ -331,6 +359,83 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           );
         }
       },
+      onNudge: (event) {
+        if (!mounted) return;
+        unawaited(HapticMotionService.instance.vibrateNudge());
+        unawaited(LocalNotificationService.instance.pushEvent(
+          type: AppNotificationType.nudge,
+          title: '${event.displayName} vừa huých bạn!',
+          body: 'Chạm để định vị nhanh ${event.fromUserId} trên bản đồ.',
+          senderId: event.fromUserId,
+          showSystemBanner: _isInBackground,
+        ));
+        if (!_isInBackground) {
+          _triggerVisualNudge(
+            color: event.role.isHuflit
+                ? AppColors.huflitGlow
+                : AppColors.roseAlert,
+          );
+          ToastService.show(
+            context,
+            message: '${event.displayName} vừa huých rung máy bạn!',
+            icon: Icons.vibration_rounded,
+          );
+        }
+      },
+    );
+  }
+
+  void _triggerVisualNudge({Color color = AppColors.huflitGlow}) {
+    _hudShakeController.shake(amplitude: 16);
+    _shockwaveController.pulse(color: color);
+    if (!MediaQuery.disableAnimationsOf(context) &&
+        HapticMotionService.instance.strongMotionEnabled.value) {
+      setState(() => _mapBumpActive = true);
+      Future<void>.delayed(const Duration(milliseconds: 170), () {
+        if (mounted) setState(() => _mapBumpActive = false);
+      });
+    }
+  }
+
+  void _updateBearingFromCamera(CameraPosition? position) {
+    if (!mounted || position == null) return;
+    double deg = position.bearing % 360.0;
+    if (deg > 180.0) deg -= 360.0;
+    final visibleNow = deg.abs() > 4.0;
+    final wasVisible = _cameraBearingDeg.abs() > 4.0;
+    if (!visibleNow && !wasVisible) return;
+    if (!visibleNow) {
+      setState(() => _cameraBearingDeg = 0.0);
+    } else if ((deg - _cameraBearingDeg).abs() >= 2.0 || !wasVisible) {
+      setState(() => _cameraBearingDeg = deg);
+    }
+  }
+
+  void _resetMapNorth() {
+    unawaited(HapticMotionService.instance.selection());
+    unawaited(_mapController?.animateCamera(CameraUpdate.bearingTo(0.0)));
+    setState(() => _cameraBearingDeg = 0.0);
+  }
+
+  void _sendNudge(String targetId) {
+    final sent = _socketService.sendNudge(
+      myId: _config.myId,
+      targetId: targetId,
+      displayName: _currentCredential?.fullName ?? _config.myId,
+    );
+    if (sent) {
+      _shockwaveController.pulse(color: AppColors.huflitBlue);
+      unawaited(HapticMotionService.instance.tapMedium());
+    } else {
+      _hudShakeController.shake(amplitude: 9);
+      unawaited(HapticMotionService.instance.vibrateError());
+    }
+    ToastService.show(
+      context,
+      message: sent
+          ? 'Đã gửi rung huých tới $targetId!'
+          : 'Chưa kết nối server để gửi huých.',
+      icon: Icons.vibration_rounded,
     );
   }
 
@@ -358,9 +463,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   }
 
   void _openChat() {
-    showDialog(
+    showSpringDialog<void>(
       context: context,
-      barrierColor: const Color(0x66000000),
       builder: (_) => ChatSheet(
         friendName: _config.friendId,
         onSendMessage: (t) {
@@ -394,9 +498,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
 
   void _openNotifications() {
     LocalNotificationService.instance.markAllRead();
-    showDialog(
+    showSpringDialog<void>(
       context: context,
-      barrierColor: const Color(0x66000000),
       builder: (_) => NotificationSheet(
         onSelectSender: (senderId) {
           setState(() => _config.friendId = senderId);
@@ -411,13 +514,13 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   }
 
   void _openFriends() {
-    showDialog(
+    showSpringDialog<void>(
       context: context,
-      barrierColor: const Color(0x66000000),
       builder: (_) => FriendsSheet(
         myId: _config.myId,
         currentFriendId: _config.friendId,
         sessionToken: _sessionToken,
+        role: _currentCredential?.role ?? AppRole.guest,
         friendData: _friendData,
         backgroundEnabled: _backgroundEnabled,
         ghostMode: _ghostMode,
@@ -438,6 +541,21 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
             icon: Icons.person_add_alt_1_rounded,
           );
         },
+        onNudgeFriend: _sendNudge,
+        onFocusCampus: (campus) {
+          _mapController?.animateCamera(
+            CameraUpdate.newLatLngZoom(
+              LatLng(campus.lat, campus.lng),
+              16.4,
+            ),
+          );
+          ToastService.show(
+            context,
+            message: 'Đang xem ${campus.name}',
+            icon: Icons.school_rounded,
+          );
+        },
+        onRequestHuflitUpgrade: _openHuflitLogin,
         onToggleBackground: (enabled) async {
           bool finalValue = false;
           if (enabled) {
@@ -474,8 +592,24 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _handleHuflitLogout() async {
+    await HuflitAuthService().logout();
+    if (!mounted) return;
+    setState(() {
+      _currentCredential = null;
+    });
+    await _bootstrapSession();
+    if (mounted) {
+      ToastService.show(
+        context,
+        message: 'Đã chuyển về chế độ Vào thẳng (Khách)',
+        icon: Icons.logout_rounded,
+      );
+    }
+  }
+
   void _openHuflitLogin() {
-    showDialog(
+    showSpringDialog<void>(
       context: context,
       builder: (_) => HuflitLoginDialog(
         currentCredential: _currentCredential,
@@ -493,19 +627,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
             icon: Icons.verified_user_rounded,
           );
         },
-        onLogout: () async {
-          setState(() {
-            _currentCredential = null;
-          });
-          await _bootstrapSession();
-          if (mounted) {
-            ToastService.show(
-              context,
-              message: 'Đã đăng xuất tài khoản sinh viên',
-              icon: Icons.logout_rounded,
-            );
-          }
-        },
+        onLogout: () => unawaited(_handleHuflitLogout()),
       ),
     );
   }
@@ -531,10 +653,13 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   }
 
   void _openSettings() {
-    showDialog(
+    showSpringDialog<void>(
       context: context,
       builder: (_) => SettingsDialog(
         config: _config,
+        credential: _currentCredential,
+        onOpenHuflitLogin: _openHuflitLogin,
+        onLogoutHuflit: () => unawaited(_handleHuflitLogout()),
         onSave: (newCfg) {
           final serverChanged = newCfg.serverUrl != _config.serverUrl;
           setState(() {
@@ -560,189 +685,251 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final safeAreaTop = MediaQuery.of(context).padding.top;
     final safeAreaBottom = MediaQuery.of(context).padding.bottom;
-    final dockBottom = safeAreaBottom + 18;
+    final dockBottom = safeAreaBottom + 16;
+    final darkHud = _isHybridMap;
     final targetCenter = _userInitialLatLng ??
         (_myCurrentPosition != null
             ? LatLng(
                 _myCurrentPosition!.latitude, _myCurrentPosition!.longitude)
             : const LatLng(AppConstants.defaultLat, AppConstants.defaultLng));
 
+    String? statusChipText;
+    IconData? statusChipIcon;
+    Color? statusChipColor;
+    if (_ghostMode) {
+      statusChipText = 'Đang ẩn danh (Ghost Mode)';
+      statusChipIcon = Icons.visibility_off_rounded;
+      statusChipColor = AppColors.iceCyan;
+    } else if (_batteryLevel <= 15) {
+      statusChipText = 'Pin yếu $_batteryLevel%';
+      statusChipIcon = Icons.battery_alert_rounded;
+      statusChipColor = AppColors.roseAlert;
+    }
+
     return Scaffold(
-      backgroundColor: const Color(0xFFF1F5F9),
+      backgroundColor:
+          darkHud ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
       body: Stack(
         children: [
-          // 1. Core Map Viewport
-          MapLibreMap(
-            styleString: AppConstants.defaultMapStyle,
-            initialCameraPosition: CameraPosition(
-                target: targetCenter, zoom: AppConstants.defaultZoom),
-            compassEnabled: false,
-            locationSource: const ManualLocationSource(),
-            myLocationEnabled: true,
-            // GPS mode is unsupported on iOS; the normal puck still renders
-            // the live accuracy radar on every supported platform.
-            myLocationRenderMode: MyLocationRenderMode.normal,
-            onMapCreated: (c) {
-              _mapController = c;
-            },
-            onStyleLoadedCallback: () {
-              _styleLoaded = true;
-              final position = _myCurrentPosition;
-              if (position != null) _applyUserPosition(position, center: true);
-              final controller = _mapController;
-              final friend = _friendData;
-              if (controller != null && friend != null) {
-                unawaited(_markerService.updateFriendMarker(controller, friend));
-              }
-            },
-          ),
-
-          // 2. Telemetry / Locating Banner
-          if (_isLocating)
-            Positioned(
-              top: safeAreaTop + 16,
-              left: 20,
-              right: 20,
-              child: Center(
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: AppColors.primary.withValues(alpha: 0.85),
-                    borderRadius: BorderRadius.circular(20),
-                    boxShadow: const [
-                      BoxShadow(
-                          color: Colors.black26,
-                          blurRadius: 8,
-                          offset: Offset(0, 2)),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: const [
-                      SizedBox(
-                        width: 12,
-                        height: 12,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            valueColor:
-                                AlwaysStoppedAnimation<Color>(Colors.white)),
-                      ),
-                      SizedBox(width: 8),
-                      Text(
-                        'ĐANG KHÓA VỊ TRÍ GPS...',
-                        style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.8),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-
-          // 3. Jiro top bar
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: ValueListenableBuilder<List<AppNotificationItem>>(
-              valueListenable: LocalNotificationService.instance.history,
-              builder: (context, items, _) {
-                final unread = items.where((item) => !item.isRead).length;
-                return JiroTopBar(
-                  userId: _currentCredential?.studentId ?? _config.myId,
-                  isOnline: _isConnected,
-                  isHuflit: _currentCredential?.isHuflit ?? false,
-                  unreadNotifications: unread,
-                  onNotifications: _openNotifications,
-                  onProfile: _openSettings,
-                  onHuflitLogin: _openHuflitLogin,
-                );
+          // 1. Core Map Viewport (fixed full-bleed, gentle scale bump on nudge so edges never expose background)
+          AnimatedScale(
+            scale: _mapBumpActive ? 1.022 : 1.0,
+            duration: const Duration(milliseconds: 160),
+            curve: Curves.easeOutCubic,
+            child: MapLibreMap(
+              styleString: AppConstants.defaultMapStyle,
+              initialCameraPosition: CameraPosition(
+                  target: targetCenter, zoom: AppConstants.defaultZoom),
+              compassEnabled: false,
+              trackCameraPosition: true,
+              attributionButtonPosition: AttributionButtonPosition.bottomLeft,
+              attributionButtonMargins: const math.Point<num>(12, 16),
+              onCameraMove: _updateBearingFromCamera,
+              locationSource: const ManualLocationSource(),
+              myLocationEnabled: true,
+              // GPS mode is unsupported on iOS; the normal puck still renders
+              // the live accuracy radar on every supported platform.
+              myLocationRenderMode: MyLocationRenderMode.normal,
+              onMapCreated: (c) {
+                _mapController = c;
+              },
+              onStyleLoadedCallback: () {
+                _styleLoaded = true;
+                final position = _myCurrentPosition;
+                if (position != null) _applyUserPosition(position, center: true);
+                final controller = _mapController;
+                final friend = _friendData;
+                if (controller != null && friend != null) {
+                  unawaited(_markerService.updateFriendMarker(controller, friend));
+                }
               },
             ),
           ),
 
-          if (_updateSnapshot != null &&
-              _updateSnapshot!.hasAnyUpdate &&
-              !_updateBannerDismissed)
-            Positioned(
-              top: safeAreaTop + 72,
-              left: 16,
-              right: 16,
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 520),
-                  child: UpdateBanner(
-                    snapshot: _updateSnapshot!,
-                    onApplyOta: _applyOtaUpdate,
-                    onOpenBinary: _updateService.openUpdate,
-                    onDismiss: () =>
-                        setState(() => _updateBannerDismissed = true),
-                  ),
-                ),
-              ),
-            ),
-
-          // 4. Jiro quick actions
+          // Bottom gradient scrim so map labels never clash with dock
           Positioned(
-            left: 16,
-            right: 16,
-            bottom: dockBottom + 122,
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
-                child: JiroFloatingActions(
-                  onSearch: () => ToastService.show(
-                    context,
-                    message: 'Khám phá khu vực xung quanh',
-                    icon: Icons.search_outlined,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: safeAreaBottom + 150,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: darkHud
+                        ? const [Color(0x000F172A), Color(0xCC0F172A)]
+                        : const [Color(0x00F1F5F9), Color(0xD9F1F5F9)],
                   ),
-                  isHybrid: _isHybridMap,
-                  onToggleLayer: _toggleMapLayer,
-                  onRecenter: _recenterOnUser,
                 ),
               ),
             ),
           ),
 
-          // 5. Friend Telemetry Card (If friend is online)
-          if (_friendData != null)
-            Positioned(
-              left: 16,
-              right: 76,
-              bottom: dockBottom + 186,
-              child: FriendStatusCard(
-                data: _friendData!,
-                onTap: () => _mapController?.animateCamera(
-                  CameraUpdate.newLatLngZoom(
-                      LatLng(_friendData!.lat, _friendData!.lng),
-                      AppConstants.defaultZoom),
-                ),
-              ),
-            ),
-
-          // 6. Jiro bottom actions
-          Positioned(
-            left: 16,
-            right: 16,
-            bottom: dockBottom,
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
-                child: JiroBottomActions(
-                  onPlaces: () => showDialog(
-                    context: context,
-                    barrierColor: const Color(0x66000000),
-                    builder: (_) => const ScratchMapDialog(),
+          // 2..6 HUD layers (shake independently of MapLibre PlatformView)
+          ShakeContainer(
+            controller: _hudShakeController,
+            child: Stack(
+              children: [
+                // Locating Banner
+                if (_isLocating)
+                  Positioned(
+                    top: safeAreaTop + 68,
+                    left: 20,
+                    right: 20,
+                    child: Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withValues(alpha: 0.85),
+                          borderRadius: BorderRadius.circular(20),
+                          boxShadow: const [
+                            BoxShadow(
+                                color: Colors.black26,
+                                blurRadius: 8,
+                                offset: Offset(0, 2)),
+                          ],
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: const [
+                            SizedBox(
+                              width: 12,
+                              height: 12,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                      Colors.white)),
+                            ),
+                            SizedBox(width: 8),
+                            Text(
+                              'ĐANG KHÓA VỊ TRÍ GPS...',
+                              style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.8),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
-                  onChat: _openChat,
-                  onFriends: _openFriends,
+
+                // Top Bar
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: ValueListenableBuilder<List<AppNotificationItem>>(
+                    valueListenable: LocalNotificationService.instance.history,
+                    builder: (context, items, _) {
+                      final unread = items.where((item) => !item.isRead).length;
+                      return JiroTopBar(
+                        userId: _currentCredential?.studentId ?? _config.myId,
+                        fullName: _currentCredential?.fullName,
+                        isOnline: _isConnected,
+                        isHuflit: _currentCredential?.isHuflit ?? false,
+                        role: _currentCredential?.role ?? AppRole.guest,
+                        darkMode: darkHud,
+                        statusChipText: statusChipText,
+                        statusChipIcon: statusChipIcon,
+                        statusChipColor: statusChipColor,
+                        unreadNotifications: unread,
+                        onNotifications: _openNotifications,
+                        onProfile: _openSettings,
+                        onHuflitLogin: _openHuflitLogin,
+                      );
+                    },
+                  ),
                 ),
-              ),
+
+                if (_updateSnapshot != null &&
+                    _updateSnapshot!.hasAnyUpdate &&
+                    !_updateBannerDismissed)
+                  Positioned(
+                    top: safeAreaTop + 72,
+                    left: 16,
+                    right: 16,
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 520),
+                        child: UpdateBanner(
+                          snapshot: _updateSnapshot!,
+                          onApplyOta: _applyOtaUpdate,
+                          onOpenBinary: _updateService.openUpdate,
+                          onDismiss: () =>
+                              setState(() => _updateBannerDismissed = true),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                // Right Vertical Tool Rail + Compass Reset
+                Positioned(
+                  right: 14,
+                  bottom: dockBottom + 104,
+                  child: JiroFloatingActions(
+                    onSearch: () => ToastService.show(
+                      context,
+                      message: 'Khám phá khu vực xung quanh',
+                      icon: Icons.search_outlined,
+                    ),
+                    isHybrid: _isHybridMap,
+                    onToggleLayer: _toggleMapLayer,
+                    onRecenter: _recenterOnUser,
+                    cameraBearingDeg: _cameraBearingDeg,
+                    onResetNorth: _resetMapNorth,
+                  ),
+                ),
+
+                // Friend Telemetry Card (clear of right rail and bottom dock)
+                if (_friendData != null)
+                  Positioned(
+                    left: 16,
+                    right: 78,
+                    bottom: dockBottom + 104,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: FriendStatusCard(
+                        data: _friendData!,
+                        darkMode: darkHud,
+                        onTap: () => _mapController?.animateCamera(
+                          CameraUpdate.newLatLngZoom(
+                              LatLng(_friendData!.lat, _friendData!.lng),
+                              AppConstants.defaultZoom),
+                        ),
+                        onNudge: () => _sendNudge(_friendData!.userId),
+                      ),
+                    ),
+                  ),
+
+                // Unified Bottom Frosted Pill Dock
+                Positioned(
+                  left: 16,
+                  right: 16,
+                  bottom: dockBottom,
+                  child: Center(
+                    child: JiroBottomActions(
+                      darkMode: darkHud,
+                      onPlaces: () => showSpringDialog<void>(
+                        context: context,
+                        builder: (_) => const ScratchMapDialog(),
+                      ),
+                      onChat: _openChat,
+                      onFriends: _openFriends,
+                    ),
+                  ),
+                ),
+              ],
             ),
+          ),
+
+          // Full-screen Nudge Shockwave & Edge Glow Overlay
+          Positioned.fill(
+            child: NudgeShockwaveOverlay(controller: _shockwaveController),
           ),
         ],
       ),

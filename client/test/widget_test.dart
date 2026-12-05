@@ -1,8 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:client/models/app_role.dart';
+import 'package:client/models/telemetry_data.dart';
 import 'package:client/ui/widgets/connection_badge.dart';
 import 'package:client/ui/widgets/friend_status_card.dart';
-import 'package:client/models/telemetry_data.dart';
+import 'package:client/ui/widgets/jiro_bottom_actions.dart';
+import 'package:client/ui/widgets/jiro_floating_actions.dart';
+import 'package:client/ui/widgets/jiro_top_bar.dart';
+import 'package:client/ui/widgets/tactile_motion.dart';
 
 void main() {
   group('Kiểm thử Giao diện Widget Độc lập', () {
@@ -25,7 +30,7 @@ void main() {
       expect(find.text('Mất kết nối'), findsOneWidget);
     });
 
-    testWidgets('FriendStatusCard hiển thị đúng thông tin bạn bè và vận tốc',
+    testWidgets('FriendStatusCard hiển thị vận tốc và nút Huých',
         (WidgetTester tester) async {
       final friendData = TelemetryData(
         userId: 'huy_hoang',
@@ -35,17 +40,138 @@ void main() {
         heading: 180.0,
         timestamp: 12345,
       );
+      var nudged = false;
 
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: FriendStatusCard(data: friendData, onTap: () {}),
+            body: FriendStatusCard(
+              data: friendData,
+              onTap: () {},
+              onNudge: () => nudged = true,
+            ),
           ),
         ),
       );
 
       expect(find.text('huy_hoang'), findsOneWidget);
       expect(find.text('38 km/h'), findsOneWidget);
+      expect(find.text('Huých'), findsOneWidget);
+
+      await tester.tap(find.text('Huých'));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(nudged, isTrue);
+    });
+
+    testWidgets('JiroTopBar hiển thị đúng icon Guest và chữ cái tên HUFLIT',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: JiroTopBar(
+              userId: 'u_abc123',
+              isOnline: true,
+              role: AppRole.guest,
+              onNotifications: () {},
+              onProfile: () {},
+            ),
+          ),
+        ),
+      );
+      expect(find.text('KHÁCH'), findsOneWidget);
+      expect(find.byIcon(Icons.person_rounded), findsOneWidget);
+      expect(find.text('U_'), findsNothing);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: JiroTopBar(
+              userId: '24DH111148',
+              fullName: 'Nguyễn Hải Nam',
+              isOnline: true,
+              role: AppRole.huflit,
+              isHuflit: true,
+              onNotifications: () {},
+              onProfile: () {},
+            ),
+          ),
+        ),
+      );
+      expect(find.text('HUFLIT'), findsOneWidget);
+      expect(find.text('HN'), findsOneWidget);
+    });
+
+    testWidgets('JiroBottomActions và Tool Rail + La bàn hoạt động đúng',
+        (WidgetTester tester) async {
+      var resetCalled = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Stack(
+              children: [
+                JiroFloatingActions(
+                  onSearch: () {},
+                  onRecenter: () {},
+                  cameraBearingDeg: 45,
+                  onResetNorth: () => resetCalled = true,
+                ),
+                Align(
+                  alignment: Alignment.bottomCenter,
+                  child: JiroBottomActions(
+                    onPlaces: () {},
+                    onChat: () {},
+                    onFriends: () {},
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Khám phá'), findsOneWidget);
+      expect(find.text('Trò chuyện'), findsOneWidget);
+      expect(find.text('Bạn bè'), findsOneWidget);
+      expect(find.byIcon(Icons.explore_rounded), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.explore_rounded));
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(resetCalled, isTrue);
+    });
+
+    testWidgets('ShakeContainer và NudgeShockwaveOverlay chạy sạch',
+        (WidgetTester tester) async {
+      final shakeCtrl = ShakeController();
+      final shockCtrl = ShockwaveController();
+      addTearDown(() {
+        shakeCtrl.dispose();
+        shockCtrl.dispose();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Stack(
+              children: [
+                ShakeContainer(
+                  controller: shakeCtrl,
+                  child: const Text('Card'),
+                ),
+                Positioned.fill(
+                  child: NudgeShockwaveOverlay(controller: shockCtrl),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      shakeCtrl.shake();
+      shockCtrl.pulse();
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(find.text('Card'), findsOneWidget);
+      await tester.pumpAndSettle();
     });
   });
 }

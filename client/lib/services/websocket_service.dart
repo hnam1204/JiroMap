@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:web_socket_channel/web_socket_channel.dart';
+import '../models/app_role.dart';
 import '../models/telemetry_data.dart';
 
 class IncomingChatMessage {
@@ -31,6 +32,20 @@ class IncomingFriendEvent {
   });
 }
 
+class IncomingNudgeEvent {
+  final String fromUserId;
+  final String displayName;
+  final AppRole role;
+  final DateTime timestamp;
+
+  const IncomingNudgeEvent({
+    required this.fromUserId,
+    required this.displayName,
+    required this.role,
+    required this.timestamp,
+  });
+}
+
 class WebSocketService {
   WebSocketChannel? _channel;
   bool _isConnected = false;
@@ -48,6 +63,7 @@ class WebSocketService {
     required Function(TelemetryData data) onFriendUpdate,
     Function(IncomingChatMessage msg)? onChatMessage,
     Function(IncomingFriendEvent event)? onFriendEvent,
+    Function(IncomingNudgeEvent event)? onNudge,
   }) {
     disconnect();
     final generation = ++_connectionGeneration;
@@ -112,6 +128,18 @@ class WebSocketService {
                       DateTime.now().millisecondsSinceEpoch,
                 ),
               ));
+            } else if (data['type'] == 'nudge' && onNudge != null) {
+              onNudge(IncomingNudgeEvent(
+                fromUserId: data['fromUserId']?.toString() ?? '',
+                displayName: data['displayName']?.toString() ??
+                    data['fromUserId']?.toString() ??
+                    'Bạn bè',
+                role: AppRole.fromWire(data['role']),
+                timestamp: DateTime.fromMillisecondsSinceEpoch(
+                  (data['timestamp'] as num?)?.toInt() ??
+                      DateTime.now().millisecondsSinceEpoch,
+                ),
+              ));
             }
           } catch (_) {}
         },
@@ -124,6 +152,7 @@ class WebSocketService {
           onFriendUpdate,
           onChatMessage,
           onFriendEvent,
+          onNudge,
         ),
         onDone: () => _handleDisconnect(
           generation,
@@ -134,6 +163,7 @@ class WebSocketService {
           onFriendUpdate,
           onChatMessage,
           onFriendEvent,
+          onNudge,
         ),
       );
     } catch (_) {
@@ -146,6 +176,7 @@ class WebSocketService {
         onFriendUpdate,
         onChatMessage,
         onFriendEvent,
+        onNudge,
       );
     }
   }
@@ -193,6 +224,23 @@ class WebSocketService {
     return true;
   }
 
+  bool sendNudge({
+    required String myId,
+    required String targetId,
+    required String displayName,
+  }) {
+    if (!_isConnected || _channel == null || targetId.trim().isEmpty) {
+      return false;
+    }
+    _channel!.sink.add(jsonEncode({
+      'type': 'nudge',
+      'userId': myId,
+      'targetId': targetId.trim(),
+      'displayName': displayName,
+    }));
+    return true;
+  }
+
   void _handleDisconnect(
     int generation,
     String serverUrl,
@@ -202,6 +250,7 @@ class WebSocketService {
     Function(TelemetryData) onFriendUpdate,
     Function(IncomingChatMessage)? onChatMessage,
     Function(IncomingFriendEvent)? onFriendEvent,
+    Function(IncomingNudgeEvent)? onNudge,
   ) {
     if (_manualDisconnect || generation != _connectionGeneration) return;
     _isConnected = false;
@@ -217,6 +266,7 @@ class WebSocketService {
         onFriendUpdate: onFriendUpdate,
         onChatMessage: onChatMessage,
         onFriendEvent: onFriendEvent,
+        onNudge: onNudge,
       );
     });
   }

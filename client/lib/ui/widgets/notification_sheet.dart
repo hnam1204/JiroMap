@@ -17,6 +17,8 @@ class NotificationSheet extends StatelessWidget {
         return Icons.person_add_alt_1_rounded;
       case AppNotificationType.proximity:
         return Icons.near_me_rounded;
+      case AppNotificationType.nudge:
+        return Icons.vibration_rounded;
       case AppNotificationType.system:
         return Icons.notifications_active_rounded;
     }
@@ -30,6 +32,8 @@ class NotificationSheet extends StatelessWidget {
         return AppColors.emeraldPulse;
       case AppNotificationType.proximity:
         return AppColors.roseAlert;
+      case AppNotificationType.nudge:
+        return AppColors.huflitBlue;
       case AppNotificationType.system:
         return AppColors.primary;
     }

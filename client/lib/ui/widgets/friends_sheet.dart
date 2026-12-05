@@ -1,18 +1,26 @@
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../models/app_role.dart';
 import '../../models/telemetry_data.dart';
 import '../../services/contacts_service.dart';
+import '../../services/haptic_motion_service.dart';
+import '../../services/huflit_auth_service.dart';
+import 'tactile_motion.dart';
 
 class FriendsSheet extends StatefulWidget {
   final String myId;
   final String currentFriendId;
   final String? sessionToken;
+  final AppRole role;
   final TelemetryData? friendData;
   final bool backgroundEnabled;
   final bool ghostMode;
   final ValueChanged<String> onSelectFriendId;
   final ValueChanged<String> onSendFriendInvite;
+  final ValueChanged<String>? onNudgeFriend;
+  final ValueChanged<HuflitCampusSpot>? onFocusCampus;
+  final VoidCallback? onRequestHuflitUpgrade;
   final Future<bool> Function(bool enabled) onToggleBackground;
   final ValueChanged<bool> onToggleGhostMode;
 
@@ -21,11 +29,15 @@ class FriendsSheet extends StatefulWidget {
     required this.myId,
     required this.currentFriendId,
     required this.sessionToken,
+    this.role = AppRole.guest,
     required this.friendData,
     required this.backgroundEnabled,
     required this.ghostMode,
     required this.onSelectFriendId,
     required this.onSendFriendInvite,
+    this.onNudgeFriend,
+    this.onFocusCampus,
+    this.onRequestHuflitUpgrade,
     required this.onToggleBackground,
     required this.onToggleGhostMode,
   });
@@ -36,12 +48,16 @@ class FriendsSheet extends StatefulWidget {
 
 class _FriendsSheetState extends State<FriendsSheet> {
   final ContactsDiscoveryService _contactsService = ContactsDiscoveryService();
+  final HuflitAuthService _huflitService = HuflitAuthService();
+  final ShakeController _huflitLockShake = ShakeController();
   late final TextEditingController _friendIdController;
   final TextEditingController _myPhoneController = TextEditingController();
 
   bool _loadingContacts = false;
   bool _contactsLoaded = false;
   bool _registeringPhone = false;
+  bool _loadingDirectory = false;
+  HuflitDirectoryResult? _directory;
   late bool _bgEnabled;
   late bool _ghost;
   String? _statusMessage;
@@ -54,13 +70,28 @@ class _FriendsSheetState extends State<FriendsSheet> {
     _friendIdController = TextEditingController(text: widget.currentFriendId);
     _bgEnabled = widget.backgroundEnabled;
     _ghost = widget.ghostMode;
+    if (widget.role.isHuflit && widget.sessionToken != null) {
+      _loadHuflitDirectory();
+    }
   }
 
   @override
   void dispose() {
     _friendIdController.dispose();
     _myPhoneController.dispose();
+    _huflitLockShake.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadHuflitDirectory() async {
+    if (widget.sessionToken == null || _loadingDirectory) return;
+    setState(() => _loadingDirectory = true);
+    final res = await _huflitService.fetchDirectory(token: widget.sessionToken!);
+    if (!mounted) return;
+    setState(() {
+      _loadingDirectory = false;
+      _directory = res;
+    });
   }
 
   Future<void> _scanContacts() async {
@@ -147,21 +178,13 @@ class _FriendsSheetState extends State<FriendsSheet> {
     return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 440, maxHeight: 620),
+      child: GlassSurface(
+        constraints: const BoxConstraints(maxWidth: 440, maxHeight: 650),
         padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: AppColors.glassSurfaceLight,
-          borderRadius: BorderRadius.circular(28),
-          border: Border.all(color: AppColors.glassBorderLight, width: 1),
-          boxShadow: const [
-            BoxShadow(
-              color: AppColors.ambientShadow,
-              blurRadius: 28,
-              offset: Offset(0, 10),
-            ),
-          ],
-        ),
+        borderRadius: BorderRadius.circular(28),
+        blurSigma: 18,
+        tintColor: AppColors.glassSurfaceLight,
+        borderColor: Colors.white.withValues(alpha: 0.85),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -243,6 +266,7 @@ class _FriendsSheetState extends State<FriendsSheet> {
                       ),
                       value: _ghost,
                       onChanged: (val) {
+                        HapticMotionService.instance.selection();
                         setState(() => _ghost = val);
                         widget.onToggleGhostMode(val);
                       },
@@ -252,9 +276,13 @@ class _FriendsSheetState extends State<FriendsSheet> {
               ),
               const SizedBox(height: 14),
 
-              // 2. Kết nối trực tiếp theo Friend ID
+              // 2. Role-Gated Khu vực Sinh viên HUFLIT
+              _buildHuflitSection(context),
+              const SizedBox(height: 14),
+
+              // 3. Kết nối trực tiếp theo Friend ID
               Text(
-                'Mã của bạn: ${widget.myId}',
+                'Mã của bạn (${widget.role.shortBadge}): ${widget.myId}',
                 style: const TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
@@ -267,7 +295,7 @@ class _FriendsSheetState extends State<FriendsSheet> {
                     child: TextField(
                       controller: _friendIdController,
                       decoration: InputDecoration(
-                        hintText: 'Nhập ID bạn bè (vd: sv_21DH...)',
+                        hintText: 'Nhập ID bạn bè (vd: sv_24DH...)',
                         hintStyle: const TextStyle(fontSize: 12),
                         filled: true,
                         fillColor: const Color(0xFFF8FAFC),
@@ -322,18 +350,36 @@ class _FriendsSheetState extends State<FriendsSheet> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          '${friend.userId} đang trực tuyến • ${friend.speed.toInt()} km/h • Pin ${friend.battery}%',
+                          '${friend.userId} đang online • ${friend.speed.toInt()} km/h • Pin ${friend.battery}%',
                           style: const TextStyle(
                               fontSize: 12, fontWeight: FontWeight.w700),
                         ),
                       ),
+                      if (widget.onNudgeFriend != null)
+                        TextButton.icon(
+                          onPressed: () {
+                            widget.onNudgeFriend!(friend.userId);
+                          },
+                          icon: const Icon(Icons.vibration_rounded, size: 15),
+                          label: const Text(
+                            'Huých',
+                            style: TextStyle(
+                                fontSize: 11.5, fontWeight: FontWeight.w800),
+                          ),
+                          style: TextButton.styleFrom(
+                            foregroundColor: AppColors.huflitBlue,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                        ),
                     ],
                   ),
                 ),
               ],
               const SizedBox(height: 14),
 
-              // 3. Liên kết SĐT & Tìm bạn từ Danh bạ (SHA-256)
+              // 4. Liên kết SĐT & Tìm bạn từ Danh bạ (SHA-256)
               Row(
                 children: [
                   Expanded(
@@ -497,6 +543,206 @@ class _FriendsSheetState extends State<FriendsSheet> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildHuflitSection(BuildContext context) {
+    if (!widget.role.isHuflit) {
+      return ShakeContainer(
+        controller: _huflitLockShake,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () {
+            _huflitLockShake.shake(amplitude: 10);
+            HapticMotionService.instance.vibrateError();
+          },
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF1F5F9),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFFCBD5E1)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: AppColors.huflitBlue.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.lock_rounded,
+                      color: AppColors.huflitBlue, size: 18),
+                ),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Campus & Danh bạ Sinh viên HUFLIT',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textDark,
+                        ),
+                      ),
+                      Text(
+                        'Chỉ mở khi đăng nhập bằng tài khoản sinh viên HUFLIT.',
+                        style: TextStyle(
+                            fontSize: 11, color: AppColors.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+                if (widget.onRequestHuflitUpgrade != null)
+                  TextButton(
+                    onPressed: () {
+                      Navigator.pop(context);
+                      widget.onRequestHuflitUpgrade!();
+                    },
+                    child: const Text(
+                      'Mở khóa',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.huflitBlue,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final directory = _directory;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF0F9FF),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFBAE6FD)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.school_rounded,
+                  size: 17, color: AppColors.huflitBlue),
+              const SizedBox(width: 6),
+              const Expanded(
+                child: Text(
+                  'Campus & Sinh viên HUFLIT',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.huflitBlue,
+                  ),
+                ),
+              ),
+              if (_loadingDirectory)
+                const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              else
+                IconButton(
+                  icon: const Icon(Icons.refresh_rounded, size: 17),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                  onPressed: _loadHuflitDirectory,
+                ),
+            ],
+          ),
+          if (directory != null && directory.campuses.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: directory.campuses.map((campus) {
+                return ActionChip(
+                  avatar: const Icon(Icons.location_on_rounded,
+                      size: 14, color: AppColors.huflitBlue),
+                  label: Text(
+                    campus.shortName,
+                    style: const TextStyle(
+                        fontSize: 11.5, fontWeight: FontWeight.w700),
+                  ),
+                  backgroundColor: Colors.white,
+                  side: const BorderSide(color: Color(0xFFBAE6FD)),
+                  onPressed: () {
+                    widget.onFocusCampus?.call(campus);
+                    Navigator.pop(context);
+                  },
+                );
+              }).toList(),
+            ),
+          ],
+          const SizedBox(height: 8),
+          if (directory == null || !directory.allowed)
+            Text(
+              directory?.error ?? 'Đang tải danh sách sinh viên HUFLIT...',
+              style:
+                  const TextStyle(fontSize: 11.5, color: AppColors.textMuted),
+            )
+          else if (directory.students.isEmpty)
+            const Text(
+              'Chưa có sinh viên HUFLIT khác đang trực tuyến lúc này.',
+              style: TextStyle(fontSize: 11.5, color: AppColors.textMuted),
+            )
+          else
+            ...directory.students.take(6).map(
+                  (peer) => ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: CircleAvatar(
+                      radius: 15,
+                      backgroundColor: peer.online
+                          ? AppColors.emeraldPulse
+                          : AppColors.huflitBlue,
+                      child: const Icon(Icons.school_rounded,
+                          size: 15, color: Colors.white),
+                    ),
+                    title: Text(
+                      peer.fullName,
+                      style: const TextStyle(
+                          fontSize: 12.5, fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text(
+                      '${peer.studentId} • ${peer.online ? "Đang online" : "Gần đây"}',
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                    trailing: Wrap(
+                      spacing: 4,
+                      children: [
+                        if (widget.onNudgeFriend != null && peer.online)
+                          IconButton(
+                            icon: const Icon(Icons.vibration_rounded,
+                                size: 17, color: AppColors.huflitBlue),
+                            tooltip: 'Huých rung máy',
+                            onPressed: () =>
+                                widget.onNudgeFriend!(peer.userId),
+                          ),
+                        TextButton(
+                          onPressed: () {
+                            widget.onSelectFriendId(peer.userId);
+                            widget.onSendFriendInvite(peer.userId);
+                            Navigator.pop(context);
+                          },
+                          child: const Text('Kết nối',
+                              style: TextStyle(fontWeight: FontWeight.w800)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+        ],
       ),
     );
   }

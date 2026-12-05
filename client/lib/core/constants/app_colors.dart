@@ -5,6 +5,8 @@ class AppColors {
   static const Color primary = Color(0xFF0F172A); // Dark Slate Obsidian
   static const Color surfaceMatte = Color(0xFF1E293B); // Matte Slate
   static const Color accentBlue = Color(0xFF0284C7); // Electric Hyper Blue
+  static const Color huflitBlue = Color(0xFF005AAB); // HUFLIT Campus Blue
+  static const Color huflitGlow = Color(0xFF38BDF8); // Verified Sky Halo
   static const Color iceCyan = Color(0xFF06B6D4); // Neon Ice Cyan
   static const Color emeraldPulse = Color(0xFF10B981); // Emerald Active Beacon
   static const Color roseAlert = Color(0xFFF43F5E); // Crimson Rose

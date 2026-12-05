@@ -33,6 +33,12 @@ class AppConstants {
     return uri.replace(scheme: scheme, path: '/api/huflit/verify');
   }
 
+  static Uri get huflitDirectoryEndpoint {
+    final uri = Uri.parse(defaultServerUrl);
+    final scheme = uri.scheme == 'wss' ? 'https' : 'http';
+    return uri.replace(scheme: scheme, path: '/api/huflit/directory');
+  }
+
   static Uri get locationPingEndpoint {
     final uri = Uri.parse(defaultServerUrl);
     final scheme = uri.scheme == 'wss' ? 'https' : 'http';

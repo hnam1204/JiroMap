@@ -3,10 +3,16 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../models/session_credential.dart';
 import '../../services/contacts_service.dart';
+import '../../services/haptic_motion_service.dart';
 import '../../services/location_service.dart';
 import '../../services/notification_permission_service.dart';
+import '../../services/session_service.dart';
+import '../widgets/huflit_login_dialog.dart';
+import '../widgets/tactile_motion.dart';
 import 'map_screen.dart';
 
 class StartupScreen extends StatefulWidget {
@@ -19,7 +25,9 @@ class StartupScreen extends StatefulWidget {
 class _StartupScreenState extends State<StartupScreen> {
   static const _permissionAskedKey = 'location_permission_prompted_v3';
   static const _notificationAskedKey = 'notification_permission_prompted_v3';
+  final SessionService _sessionService = SessionService();
   bool _busy = true;
+  bool _showRoleChoice = false;
 
   @override
   void initState() {
@@ -34,32 +42,43 @@ class _StartupScreenState extends State<StartupScreen> {
     final locationEnabled = await LocationService().serviceEnabled();
     final locationGranted = permission == LocationPermission.whileInUse ||
         permission == LocationPermission.always;
+    final cachedCredential = await _sessionService.loadCached();
 
     if (!mounted) return;
-    await Future<void>.delayed(const Duration(milliseconds: 800));
+    await Future<void>.delayed(const Duration(milliseconds: 700));
     if (!mounted) return;
 
     if (asked || (locationGranted && locationEnabled)) {
-      _openMap();
+      if (cachedCredential != null) {
+        _openMap(cachedCredential);
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _showRoleChoice = true;
+      });
       return;
     }
 
     setState(() {
       _busy = false;
+      _showRoleChoice = false;
     });
   }
 
-  void _openMap() {
+  void _openMap([SessionCredential? credential]) {
     Navigator.of(context).pushReplacement(
       PageRouteBuilder<void>(
         transitionDuration: const Duration(milliseconds: 600),
-        pageBuilder: (_, animation, secondaryAnimation) => const MapScreen(),
+        pageBuilder: (_, animation, secondaryAnimation) =>
+            MapScreen(initialCredential: credential),
         transitionsBuilder: (_, animation, secondaryAnimation, child) {
-          final curve = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+          final curve =
+              CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
           return FadeTransition(
             opacity: curve,
             child: ScaleTransition(
-              scale: Tween<double>(begin: 0.95, end: 1.0).animate(curve),
+              scale: Tween<double>(begin: 0.94, end: 1.0).animate(curve),
               child: child,
             ),
           );
@@ -68,11 +87,26 @@ class _StartupScreenState extends State<StartupScreen> {
     );
   }
 
+  Future<void> _onPermissionsFinished() async {
+    final cachedCredential = await _sessionService.loadCached();
+    if (!mounted) return;
+    if (cachedCredential != null) {
+      _openMap(cachedCredential);
+      return;
+    }
+    setState(() => _showRoleChoice = true);
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_busy) return const _BrandSplash();
+    if (_showRoleChoice) {
+      return _RoleChoiceView(
+        onSessionReady: _openMap,
+      );
+    }
     return _PermissionIntro(
-      onFinished: _openMap,
+      onFinished: _onPermissionsFinished,
       permissionAskedKey: _permissionAskedKey,
       notificationAskedKey: _notificationAskedKey,
     );
@@ -819,4 +853,295 @@ class _BrandIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       Image.asset('assets/branding/app_icon.png', width: size, height: size);
+}
+
+class _RoleChoiceView extends StatefulWidget {
+  final ValueChanged<SessionCredential?> onSessionReady;
+
+  const _RoleChoiceView({required this.onSessionReady});
+
+  @override
+  State<_RoleChoiceView> createState() => _RoleChoiceViewState();
+}
+
+class _RoleChoiceViewState extends State<_RoleChoiceView>
+    with SingleTickerProviderStateMixin {
+  final SessionService _sessionService = SessionService();
+  late final AnimationController _entryController;
+  bool _creatingGuest = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _entryController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 650),
+    )..forward();
+  }
+
+  @override
+  void dispose() {
+    _entryController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _enterAsGuest() async {
+    if (_creatingGuest) return;
+    setState(() => _creatingGuest = true);
+    await HapticMotionService.instance.tapMedium();
+    SessionCredential? cred;
+    try {
+      cred = await _sessionService.create(endpoint: AppConstants.sessionEndpoint);
+    } catch (_) {
+      // Fallback gracefully: MapScreen retries session bootstrap cleanly.
+    }
+    if (!mounted) return;
+    setState(() => _creatingGuest = false);
+    widget.onSessionReady(cred);
+  }
+
+  void _openHuflitLogin() {
+    HapticMotionService.instance.selection();
+    showSpringDialog<void>(
+      context: context,
+      builder: (_) => HuflitLoginDialog(
+        currentCredential: null,
+        onLoginSuccess: (cred) {
+          widget.onSessionReady(cred);
+        },
+        onLogout: () {},
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fade = CurvedAnimation(parent: _entryController, curve: Curves.easeOut);
+    final slide = Tween<Offset>(
+      begin: const Offset(0, 0.06),
+      end: Offset.zero,
+    ).animate(CurvedAnimation(
+      parent: _entryController,
+      curve: Curves.easeOutCubic,
+    ));
+
+    return Scaffold(
+      body: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            colors: [Color(0xFF07152E), Color(0xFF0F2D57), Color(0xFF0A2244)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+        ),
+        child: Stack(
+          children: [
+            const Positioned(top: -110, right: -80, child: _GlowOrb(size: 300)),
+            const Positioned(bottom: -140, left: -100, child: _GlowOrb(size: 340)),
+            SafeArea(
+              child: FadeTransition(
+                opacity: fade,
+                child: SlideTransition(
+                  position: slide,
+                  child: Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 22, vertical: 24),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 420),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Center(
+                              child: RadarPulseRing(
+                                size: 92,
+                                color: AppColors.huflitGlow,
+                                child: const _BrandIcon(size: 58),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            const Text(
+                              'Chọn chế độ Jiro Map',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 25,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: -0.4,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Vào thẳng bản đồ trong 1 chạm hoặc đăng nhập HUFLIT để mở khóa đầy đủ tính năng sinh viên.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.78),
+                                fontSize: 13.5,
+                                height: 1.45,
+                              ),
+                            ),
+                            const SizedBox(height: 26),
+
+                            // Role 2 (Featured): HUFLIT Student
+                            SpringPressButton(
+                              pressedScale: 0.95,
+                              onTap: _openHuflitLogin,
+                              child: GlassSurface(
+                                borderRadius: BorderRadius.circular(24),
+                                blurSigma: 14,
+                                tintColor: const Color(0xECFFFFFF),
+                                borderColor: AppColors.huflitGlow,
+                                borderWidth: 1.6,
+                                padding: const EdgeInsets.all(18),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 48,
+                                      height: 48,
+                                      decoration: BoxDecoration(
+                                        gradient: const LinearGradient(
+                                          colors: [
+                                            AppColors.huflitGlow,
+                                            AppColors.huflitBlue,
+                                          ],
+                                          begin: Alignment.topLeft,
+                                          end: Alignment.bottomRight,
+                                        ),
+                                        borderRadius: BorderRadius.circular(15),
+                                      ),
+                                      child: const Icon(
+                                        Icons.school_rounded,
+                                        color: Colors.white,
+                                        size: 26,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 14),
+                                    const Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Text(
+                                                'Sinh viên HUFLIT',
+                                                style: TextStyle(
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: AppColors.textDark,
+                                                ),
+                                              ),
+                                              SizedBox(width: 6),
+                                              Icon(
+                                                Icons.verified_rounded,
+                                                size: 16,
+                                                color: AppColors.huflitBlue,
+                                              ),
+                                            ],
+                                          ),
+                                          SizedBox(height: 4),
+                                          Text(
+                                            'Định danh MSSV thật, lưu tài khoản đa thiết bị & mở khóa danh bạ Campus HUFLIT.',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              height: 1.35,
+                                              color: AppColors.textMuted,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    const Icon(Icons.arrow_forward_ios_rounded,
+                                        size: 16, color: AppColors.huflitBlue),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+
+                            // Role 1: Guest (Direct Entry)
+                            SpringPressButton(
+                              pressedScale: 0.95,
+                              onTap: _creatingGuest ? null : _enterAsGuest,
+                              child: GlassSurface(
+                                borderRadius: BorderRadius.circular(24),
+                                blurSigma: 12,
+                                tintColor: const Color(0x22FFFFFF),
+                                borderColor: Colors.white.withValues(alpha: 0.3),
+                                padding: const EdgeInsets.all(18),
+                                boxShadow: const [],
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 48,
+                                      height: 48,
+                                      decoration: BoxDecoration(
+                                        color: Colors.white
+                                            .withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(15),
+                                      ),
+                                      child: _creatingGuest
+                                          ? const Padding(
+                                              padding: EdgeInsets.all(13),
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2.2,
+                                                color: Colors.white,
+                                              ),
+                                            )
+                                          : const Icon(
+                                              Icons.flash_on_rounded,
+                                              color: AppColors.huflitGlow,
+                                              size: 25,
+                                            ),
+                                    ),
+                                    const SizedBox(width: 14),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          const Text(
+                                            'Vào thẳng không cần tài khoản',
+                                            style: TextStyle(
+                                              fontSize: 15.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            'Bản đồ GPS, chat & kết bạn bằng mã ngay lập tức. Có thể nâng cấp HUFLIT sau.',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              height: 1.35,
+                                              color: Colors.white
+                                                  .withValues(alpha: 0.72),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Icon(Icons.arrow_forward_ios_rounded,
+                                        size: 16,
+                                        color:
+                                            Colors.white.withValues(alpha: 0.8)),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

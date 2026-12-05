@@ -1,16 +1,22 @@
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/theme/app_tokens.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/telemetry_data.dart';
+import 'tactile_motion.dart';
 
 class FriendStatusCard extends StatelessWidget {
   final TelemetryData data;
   final VoidCallback onTap;
+  final VoidCallback? onNudge;
+  final bool darkMode;
 
   const FriendStatusCard({
     super.key,
     required this.data,
     required this.onTap,
+    this.onNudge,
+    this.darkMode = false,
   });
 
   @override
@@ -20,77 +26,151 @@ class FriendStatusCard extends StatelessWidget {
         ? data.userId.substring(0, 2).toUpperCase()
         : 'FR';
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-        decoration: BoxDecoration(
-          color: AppColors.glassSurfaceLight,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: AppColors.glassBorderLight, width: 1),
-          boxShadow: const [
-            BoxShadow(
-              color: AppColors.ambientShadow,
-              blurRadius: 16,
-              offset: Offset(0, 4),
-            )
-          ],
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 32,
-              height: 32,
-              decoration: const BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.primary,
-              ),
-              child: Center(
-                child: Text(
-                  initials,
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 11),
-                ),
+    return GlassSurface(
+      borderRadius: const BorderRadius.all(Radius.circular(22)),
+      blurSigma: 14,
+      darkMode: darkMode,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(18),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  RadarPulseRing(
+                    size: 38,
+                    color:
+                        isMoving ? AppColors.accentBlue : AppColors.emeraldPulse,
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: isMoving ? AppColors.accentBlue : AppColors.primary,
+                      ),
+                      child: Center(
+                        child: Text(
+                          initials,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 11),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                data.userId,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 12,
+                                    color: darkMode
+                                        ? AppTokens.textWhite
+                                        : AppColors.textDark),
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                            const Icon(Icons.speed_outlined,
+                                size: 13, color: AppColors.emeraldPulse),
+                          ],
+                        ),
+                        const SizedBox(height: 1),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              Formatters.formatSpeed(data.speed),
+                              style: TextStyle(
+                                color: isMoving
+                                    ? (darkMode
+                                        ? AppColors.huflitGlow
+                                        : AppColors.accentBlue)
+                                    : (darkMode
+                                        ? AppTokens.textWhiteMuted
+                                        : AppColors.textMuted),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              ' • ${data.battery}%',
+                              style: TextStyle(
+                                color: darkMode
+                                    ? AppTokens.textWhiteMuted
+                                    : AppColors.textMuted,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(width: 8),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      data.userId,
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 12,
-                          color: AppColors.textDark),
-                    ),
-                    const SizedBox(width: 5),
-                    const Icon(Icons.speed_outlined,
-                        size: 13, color: AppColors.emeraldPulse),
-                  ],
-                ),
-                const SizedBox(height: 1),
-                Text(
-                  Formatters.formatSpeed(data.speed),
-                  style: TextStyle(
-                    color:
-                        isMoving ? AppColors.accentBlue : AppColors.textMuted,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
+          ),
+          if (onNudge != null) ...[
+            const SizedBox(width: 10),
+            SpringPressButton(
+              pressedScale: 0.85,
+              onTap: onNudge,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: darkMode
+                      ? AppColors.huflitGlow.withValues(alpha: 0.18)
+                      : AppColors.huflitBlue.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: darkMode
+                        ? AppColors.huflitGlow.withValues(alpha: 0.4)
+                        : AppColors.huflitBlue.withValues(alpha: 0.25),
                   ),
                 ),
-              ],
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.vibration_rounded,
+                        size: 14,
+                        color: darkMode
+                            ? AppColors.huflitGlow
+                            : AppColors.huflitBlue),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Huých',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: darkMode
+                            ? AppColors.huflitGlow
+                            : AppColors.huflitBlue,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ],
-        ),
+        ],
       ),
     );
   }
