@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:client/models/app_role.dart';
 import 'package:client/models/telemetry_data.dart';
 import 'package:client/ui/widgets/connection_badge.dart';
 import 'package:client/ui/widgets/friend_status_card.dart';
@@ -63,7 +62,7 @@ void main() {
       expect(nudged, isTrue);
     });
 
-    testWidgets('JiroTopBar hiển thị đúng icon Guest và chữ cái tên HUFLIT',
+    testWidgets('JiroTopBar hiển thị gọn không cần login hay role',
         (WidgetTester tester) async {
       await tester.pumpWidget(
         MaterialApp(
@@ -71,34 +70,18 @@ void main() {
             body: JiroTopBar(
               userId: 'u_abc123',
               isOnline: true,
-              role: AppRole.guest,
               onNotifications: () {},
               onProfile: () {},
             ),
           ),
         ),
       );
-      expect(find.text('KHÁCH'), findsOneWidget);
+      expect(find.text('JIRO MAP'), findsOneWidget);
       expect(find.byIcon(Icons.person_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.school_outlined), findsNothing);
+      expect(find.byIcon(Icons.school_rounded), findsNothing);
+      expect(find.text('KHÁCH'), findsNothing);
       expect(find.text('U_'), findsNothing);
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: JiroTopBar(
-              userId: '24DH111148',
-              fullName: 'Nguyễn Hải Nam',
-              isOnline: true,
-              role: AppRole.huflit,
-              isHuflit: true,
-              onNotifications: () {},
-              onProfile: () {},
-            ),
-          ),
-        ),
-      );
-      expect(find.text('HUFLIT'), findsOneWidget);
-      expect(find.text('HN'), findsOneWidget);
     });
 
     testWidgets('JiroBottomActions và Tool Rail + La bàn hoạt động đúng',

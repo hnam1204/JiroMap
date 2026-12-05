@@ -1,27 +1,19 @@
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
-import '../../models/app_role.dart';
 import '../../models/app_update_info.dart';
 import '../../models/connection_config.dart';
-import '../../models/session_credential.dart';
 import '../../services/app_update_service.dart';
 import '../../services/haptic_motion_service.dart';
 import 'tactile_motion.dart';
 
 class SettingsDialog extends StatefulWidget {
   final ConnectionConfig config;
-  final SessionCredential? credential;
   final Function(ConnectionConfig newConfig) onSave;
-  final VoidCallback? onOpenHuflitLogin;
-  final VoidCallback? onLogoutHuflit;
 
   const SettingsDialog({
     super.key,
     required this.config,
     required this.onSave,
-    this.credential,
-    this.onOpenHuflitLogin,
-    this.onLogoutHuflit,
   });
 
   @override
@@ -54,9 +46,6 @@ class _SettingsDialogState extends State<SettingsDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final role = widget.credential?.role ?? AppRole.guest;
-    final isHuflit = role.isHuflit;
-
     return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
@@ -66,9 +55,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
         borderRadius: BorderRadius.circular(28),
         blurSigma: 18,
         tintColor: AppColors.glassSurfaceLight,
-        borderColor: isHuflit
-            ? AppColors.huflitGlow.withValues(alpha: 0.45)
-            : Colors.white.withValues(alpha: 0.85),
+        borderColor: Colors.white.withValues(alpha: 0.85),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -78,7 +65,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                 children: [
                   const Expanded(
                     child: Text(
-                      'Tài khoản & Cài đặt',
+                      'Cài đặt Jiro Map',
                       style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w800,
@@ -95,126 +82,52 @@ class _SettingsDialogState extends State<SettingsDialog> {
               ),
               const SizedBox(height: 8),
 
-              // 1. Role & Identity summary card
+              // 1. Device Identity summary
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  gradient: isHuflit
-                      ? const LinearGradient(
-                          colors: [Color(0xFFE0F2FE), Color(0xFFF0FDF4)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        )
-                      : null,
-                  color: isHuflit ? null : const Color(0xFFF8FAFC),
+                  color: const Color(0xFFF8FAFC),
                   borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                    color: isHuflit
-                        ? const Color(0xFF7DD3FC)
-                        : const Color(0xFFE2E8F0),
-                  ),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                child: Row(
                   children: [
-                    Row(
-                      children: [
-                        CircleAvatar(
-                          radius: 20,
-                          backgroundColor: isHuflit
-                              ? AppColors.huflitBlue
-                              : AppColors.primary,
-                          child: Icon(
-                            isHuflit
-                                ? Icons.school_rounded
-                                : Icons.person_outline_rounded,
-                            color: Colors.white,
-                            size: 20,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                isHuflit
-                                    ? (widget.credential?.fullName ??
-                                        'Sinh viên HUFLIT')
-                                    : 'Chế độ Vào thẳng (Khách)',
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.textDark,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                isHuflit
-                                    ? 'MSSV: ${widget.credential?.studentId ?? widget.config.myId}'
-                                    : 'ID thiết bị: ${widget.config.myId}',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: isHuflit
-                                      ? const Color(0xFF0369A1)
-                                      : AppColors.textMuted,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+                    const CircleAvatar(
+                      radius: 20,
+                      backgroundColor: AppColors.primary,
+                      child: Icon(
+                        Icons.person_rounded,
+                        color: Colors.white,
+                        size: 20,
+                      ),
                     ),
-                    const SizedBox(height: 12),
-                    if (!isHuflit && widget.onOpenHuflitLogin != null)
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton.icon(
-                          onPressed: () {
-                            Navigator.pop(context);
-                            widget.onOpenHuflitLogin!();
-                          },
-                          icon: const Icon(Icons.school_rounded, size: 17),
-                          label: const Text(
-                            'Đăng nhập HUFLIT để mở khóa thêm',
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Định danh thiết bị',
                             style: TextStyle(
-                                fontSize: 12.5, fontWeight: FontWeight.w800),
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.huflitBlue,
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            padding: const EdgeInsets.symmetric(vertical: 11),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.textDark,
                             ),
                           ),
-                        ),
-                      ),
-                    if (isHuflit && widget.onLogoutHuflit != null)
-                      SizedBox(
-                        width: double.infinity,
-                        child: OutlinedButton.icon(
-                          onPressed: () {
-                            Navigator.pop(context);
-                            widget.onLogoutHuflit!();
-                          },
-                          icon: const Icon(Icons.logout_rounded, size: 16),
-                          label: const Text(
-                            'Đăng xuất về Khách',
-                            style: TextStyle(
-                                fontSize: 12.5, fontWeight: FontWeight.w700),
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.red[700],
-                            side: BorderSide(color: Colors.red.shade200),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
+                          const SizedBox(height: 2),
+                          Text(
+                            widget.config.myId,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textMuted,
                             ),
                           ),
-                        ),
+                        ],
                       ),
+                    ),
                   ],
                 ),
               ),
@@ -269,7 +182,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
               ),
               const SizedBox(height: 10),
 
-              // 4. Advanced Technical Config (collapsed by default for clean UX)
+              // 4. Advanced Technical Config
               Container(
                 decoration: BoxDecoration(
                   color: const Color(0xFFF8FAFC),

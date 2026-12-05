@@ -1,19 +1,149 @@
 // Jiro Map Cloudflare Edge: Web Admin Dashboard + WebSocket Server + REST API
 const clients = new Map();
 const telemetryStore = new Map(); // Lưu telemetry mới nhất của các user
-const phoneHashIndex = new Map(); // Lưu SHA-256 hash SĐT -> thông tin định danh (không lưu SĐT thô)
-const huflitDirectoryStore = new Map(); // Danh bạ sinh viên HUFLIT đang hoạt động (chỉ role huflit truy cập)
-const HUFLIT_CAMPUSES = [
-  { id: 'svh', name: 'HUFLIT Cơ sở Sư Vạn Hạnh', shortName: 'Sư Vạn Hạnh', lat: 10.776019, lng: 106.667397 },
-  { id: 'hm', name: 'HUFLIT Cơ sở Hóc Môn', shortName: 'Hóc Môn', lat: 10.865528, lng: 106.600442 },
-];
+const phoneHashIndex = new Map(); // Lưu SHA-256 hash SĐT -> userId (không lưu SĐT thô)
+const inviteMemStore = new Map();
+const userInviteMemStore = new Map();
+const friendsMemStore = new Map();
+const INVITE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const MAX_MESSAGE_BYTES = 16 * 1024;
 const USER_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+const INVITE_CODE_PATTERN = /^(?:JM-)?([A-Z0-9]{6,10})$/;
 const SHA256_HEX_PATTERN = /^[a-f0-9]{64}$/;
 const isUserId = (value) => typeof value === 'string' && USER_ID_PATTERN.test(value);
-const resolveSessionRole = (session) => (
-  session && (session.role === 'huflit' || session.isHuflit === true) ? 'huflit' : 'guest'
-);
+
+function normalizeInviteCode(raw) {
+  if (typeof raw !== 'string') return null;
+  let cleaned = raw.trim().toUpperCase();
+  const pathMatch = cleaned.match(/\/ADD\/([A-Z0-9-]+)/);
+  if (pathMatch && pathMatch[1]) cleaned = pathMatch[1];
+  const m = cleaned.match(INVITE_CODE_PATTERN);
+  if (!m) return null;
+  return `JM-${m[1]}`;
+}
+
+function generateInviteCode() {
+  const bytes = new Uint8Array(6);
+  crypto.getRandomValues(bytes);
+  let suffix = '';
+  for (let i = 0; i < 6; i++) suffix += INVITE_ALPHABET[bytes[i] % INVITE_ALPHABET.length];
+  return `JM-${suffix}`;
+}
+
+async function kvGetJson(env, key) {
+  if (env.JIROMAP_KV) {
+    try {
+      return await env.JIROMAP_KV.get(key, { type: 'json' });
+    } catch (_) {}
+  }
+  return null;
+}
+
+async function kvPutJson(env, key, value, ttlSeconds) {
+  if (env.JIROMAP_KV) {
+    try {
+      const opts = ttlSeconds ? { expirationTtl: ttlSeconds } : undefined;
+      await env.JIROMAP_KV.put(key, JSON.stringify(value), opts);
+    } catch (_) {}
+  }
+}
+
+async function readFriends(env, userId) {
+  const cached = friendsMemStore.get(userId);
+  if (Array.isArray(cached)) return cached;
+  const stored = await kvGetJson(env, `friends:${userId}`);
+  const list = Array.isArray(stored) ? stored.filter(isUserId) : [];
+  friendsMemStore.set(userId, list);
+  return list;
+}
+
+async function saveFriends(env, userId, list) {
+  const unique = Array.from(new Set(list.filter((id) => isUserId(id) && id !== userId))).slice(0, 50);
+  friendsMemStore.set(userId, unique);
+  await kvPutJson(env, `friends:${userId}`, unique);
+  return unique;
+}
+
+async function linkMutualFriends(env, userA, userB) {
+  const [listA, listB] = await Promise.all([readFriends(env, userA), readFriends(env, userB)]);
+  const [nextA, nextB] = await Promise.all([
+    saveFriends(env, userA, [userB, ...listA]),
+    saveFriends(env, userB, [userA, ...listB]),
+  ]);
+  return { friendsA: nextA, friendsB: nextB };
+}
+
+async function getOrCreateInvite(env, userId, forceRegenerate = false) {
+  if (!forceRegenerate) {
+    let existingCode = userInviteMemStore.get(userId);
+    if (!existingCode) {
+      const fromKv = await kvGetJson(env, `user_invite:${userId}`);
+      if (fromKv && typeof fromKv.code === 'string') existingCode = fromKv.code;
+    }
+    if (existingCode) {
+      const meta = inviteMemStore.get(existingCode) || await kvGetJson(env, `invite:${existingCode}`);
+      if (meta && meta.userId === userId) {
+        userInviteMemStore.set(userId, existingCode);
+        inviteMemStore.set(existingCode, meta);
+        return existingCode;
+      }
+    }
+  }
+  const code = generateInviteCode();
+  const record = { userId, createdAt: Date.now() };
+  userInviteMemStore.set(userId, code);
+  inviteMemStore.set(code, record);
+  await Promise.all([
+    kvPutJson(env, `user_invite:${userId}`, { code }),
+    kvPutJson(env, `invite:${code}`, record),
+  ]);
+  return code;
+}
+
+async function lookupInviteOwner(env, code) {
+  const mem = inviteMemStore.get(code);
+  if (mem && isUserId(mem.userId)) return mem.userId;
+  const kv = await kvGetJson(env, `invite:${code}`);
+  if (kv && isUserId(kv.userId)) {
+    inviteMemStore.set(code, kv);
+    return kv.userId;
+  }
+  return null;
+}
+
+function renderInviteLandingHtml(code, valid) {
+  const safeCode = (code || '').replace(/[^A-Z0-9-]/g, '');
+  const deepLink = `jiromap://add/${safeCode}`;
+  return `<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kết bạn trên Jiro Map</title>
+  <style>
+    body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#07152e,#0f2d57);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#fff;padding:20px;box-sizing:border-box}
+    .card{max-width:400px;width:100%;background:rgba(255,255,255,.1);backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.22);border-radius:28px;padding:28px 22px;text-align:center}
+    .badge{display:inline-block;padding:6px 12px;border-radius:999px;background:rgba(56,189,248,.18);color:#38bdf8;font-weight:800;font-size:12px;letter-spacing:.8px}
+    h1{font-size:22px;margin:14px 0 8px}
+    p{color:rgba(255,255,255,.8);font-size:14px;line-height:1.45;margin:0 0 18px}
+    .code{font-size:24px;font-weight:900;letter-spacing:2px;background:rgba(15,23,42,.55);padding:12px 16px;border-radius:16px;margin-bottom:20px;border:1px solid rgba(255,255,255,.15)}
+    .btn{display:block;width:100%;padding:14px;border-radius:16px;background:linear-gradient(135deg,#38bdf8,#2563eb);color:#fff;font-weight:800;font-size:15px;text-decoration:none;border:none;cursor:pointer;box-sizing:border-box}
+    .sub{display:inline-block;margin-top:14px;color:#cbd5e1;font-size:13px;text-decoration:underline}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <span class="badge">JIRO MAP INVITE</span>
+    <h1>${valid ? 'Lời mời kết bạn trực tiếp' : 'Mã mời không hợp lệ'}</h1>
+    <p>${valid ? 'Nhấn nút bên dưới để mở ứng dụng Jiro Map và chia sẻ vị trí với bạn bè.' : 'Liên kết này không còn hiệu lực hoặc bị sai mã.'}</p>
+    ${valid ? `<div class="code">${safeCode}</div>
+    <a class="btn" href="${deepLink}">Mở Jiro Map &amp; Kết bạn ngay</a>` : ''}
+    <a class="sub" href="https://github.com/hnam1204/JiroMap/releases/latest">Chưa có app? Tải Jiro Map tại đây</a>
+  </div>
+  ${valid ? `<script>setTimeout(function(){window.location.href="${deepLink}";},250);</script>` : ''}
+</body>
+</html>`;
+}
 const authorized = (request, env) => {
   const token = env.JIROMAP_ACCESS_TOKEN;
   return Boolean(token && request.headers.get('Authorization') === `Bearer ${token}`);
@@ -42,24 +172,14 @@ async function signSession(body, secret) {
 
 async function createSession(secret, extra = {}) {
   if (!secret) return null;
-  const isHuflit = Boolean(extra.isHuflit || extra.role === 'huflit');
-  const role = isHuflit ? 'huflit' : 'guest';
   const payload = {
-    sub: extra.userId || `guest_${crypto.randomUUID().replaceAll('-', '').slice(0, 20)}`,
-    studentId: extra.studentId || null,
-    fullName: extra.fullName || null,
-    isHuflit,
-    role,
+    sub: extra.userId || `u_${crypto.randomUUID().replaceAll('-', '').slice(0, 20)}`,
     exp: Date.now() + SESSION_TTL_MS,
   };
   const body = base64UrlEncode(JSON.stringify(payload));
   return {
     token: `${body}.${await signSession(body, secret)}`,
     userId: payload.sub,
-    studentId: payload.studentId,
-    fullName: payload.fullName,
-    isHuflit: payload.isHuflit,
-    role: payload.role,
     expiresAt: new Date(payload.exp).toISOString(),
   };
 }
@@ -79,99 +199,6 @@ async function verifySession(token, secret) {
     const payload = JSON.parse(base64UrlDecode(body));
     return payload.sub && payload.exp > Date.now() ? payload : null;
   } catch (_) { return null; }
-}
-
-function parsePortalLoginResponse({ status, location, text, fallbackUsername }) {
-  const hasLoginForm = text.includes('txtTaiKhoan') || text.includes('txtMatKhau');
-
-  if (text.includes('kh&#244;ng ch&#237;nh x&#225;c') || text.includes('không chính xác')) {
-    return { success: false, error: 'Tên đăng nhập hoặc mật khẩu không chính xác' };
-  }
-
-  const redirectedAway =
-    status === 302 && !location.toLowerCase().includes('/login');
-  const loggedInBody =
-    status === 200 &&
-    !hasLoginForm &&
-    (text.includes('lblHoTen') ||
-      text.includes('class="username"') ||
-      text.includes("class='username'") ||
-      text.includes('Đăng xuất') ||
-      text.includes('Logout'));
-
-  if (redirectedAway || loggedInBody) {
-    let fullName = null;
-    const nameMatch = text.match(/<span[^>]*id=["']lblHoTen["'][^>]*>(.*?)<\/span>/i) ||
-                      text.match(/class=["']username["'][^>]*>(.*?)<\/span>/i) ||
-                      text.match(/welcome[^>]*>(.*?)<\//i);
-    if (nameMatch && nameMatch[1]) {
-      fullName = nameMatch[1].replace(/<[^>]+>/g, '').trim();
-    }
-
-    const idMatch = text.match(/\b(\d{2}[A-Z]{2}\d{4,6})\b/i);
-    const resolvedStudentId = (fallbackUsername && fallbackUsername.trim()) || (idMatch ? idMatch[1].toUpperCase() : null);
-    if (!resolvedStudentId) {
-      return { success: false, error: 'Không đọc được MSSV từ phiên Portal HUFLIT' };
-    }
-
-    return {
-      success: true,
-      studentId: resolvedStudentId,
-      fullName: fullName || resolvedStudentId,
-    };
-  }
-
-  if (hasLoginForm) {
-    return { success: false, error: 'Đăng nhập portal không thành công, vui lòng kiểm tra lại thông tin' };
-  }
-
-  return { success: false, error: 'Không thể xác thực với cổng Portal HUFLIT' };
-}
-
-async function verifyHuflitPortal(username, password) {
-  const loginUrl = 'https://portal.huflit.edu.vn/Login';
-  const postBody = new URLSearchParams({
-    txtTaiKhoan: username,
-    txtMatKhau: password,
-  }).toString();
-
-  const response = await fetch(loginUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-    },
-    body: postBody,
-    redirect: 'manual',
-  });
-
-  return parsePortalLoginResponse({
-    status: response.status,
-    location: response.headers.get('location') || '',
-    text: await response.text(),
-    fallbackUsername: username,
-  });
-}
-
-async function issueHuflitSession(env, verifyResult) {
-  const safeStudentId = verifyResult.studentId
-    .replace(/[^A-Za-z0-9_-]/g, '_')
-    .slice(0, 56);
-  const session = await createSession(env.JIROMAP_SESSION_SECRET, {
-    userId: `sv_${safeStudentId}`,
-    studentId: verifyResult.studentId,
-    fullName: verifyResult.fullName,
-    isHuflit: true,
-    role: 'huflit',
-  });
-  if (!session) return null;
-  huflitDirectoryStore.set(session.userId, {
-    userId: session.userId,
-    studentId: verifyResult.studentId,
-    fullName: verifyResult.fullName,
-    updatedAt: Date.now(),
-  });
-  return session;
 }
 
 export default {
@@ -195,101 +222,6 @@ export default {
       const session = await createSession(env.JIROMAP_SESSION_SECRET);
       if (!session) return new Response(JSON.stringify({ error: 'Session service unavailable' }), { status: 503, headers: jsonHeaders });
       return new Response(JSON.stringify(session), { headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' } });
-    }
-
-    if (request.method === 'POST' && url.pathname === '/api/huflit/verify') {
-      try {
-        const body = await request.json();
-        const { username, password } = body;
-        if (!username || !password) {
-          return new Response(JSON.stringify({ error: 'Vui lòng cung cấp đầy đủ tên đăng nhập và mật khẩu' }), {
-            status: 400,
-            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
-          });
-        }
-
-        const verifyResult = await verifyHuflitPortal(username, password);
-        if (!verifyResult.success) {
-          return new Response(JSON.stringify({ error: verifyResult.error }), {
-            status: 401,
-            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
-          });
-        }
-
-        const session = await issueHuflitSession(env, verifyResult);
-        if (!session) {
-          return new Response(JSON.stringify({ error: 'Session service unavailable' }), {
-            status: 503,
-            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
-          });
-        }
-
-        return new Response(JSON.stringify({
-          success: true,
-          session,
-          student: {
-            studentId: verifyResult.studentId,
-            fullName: verifyResult.fullName,
-            isHuflit: true,
-            role: 'huflit',
-          },
-        }), {
-          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
-        });
-      } catch (err) {
-        return new Response(JSON.stringify({ error: 'Lỗi xử lý xác thực: ' + err.message }), {
-          status: 500,
-          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
-        });
-      }
-    }
-
-    if (request.method === 'POST' && url.pathname === '/api/huflit/directory') {
-      try {
-        const body = await request.json();
-        const session = await verifySession(body.token, env.JIROMAP_SESSION_SECRET);
-        if (!session) {
-          return new Response(JSON.stringify({ error: 'Unauthorized' }), {
-            status: 401,
-            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
-          });
-        }
-        if (resolveSessionRole(session) !== 'huflit') {
-          return new Response(JSON.stringify({
-            error: 'Danh bạ sinh viên HUFLIT chỉ mở khóa cho tài khoản HUFLIT đã xác thực.',
-            requiredRole: 'huflit',
-          }), {
-            status: 403,
-            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
-          });
-        }
-
-        const peers = [];
-        for (const [uid, entry] of huflitDirectoryStore) {
-          if (uid === session.sub) continue;
-          peers.push({
-            userId: entry.userId,
-            studentId: entry.studentId,
-            fullName: entry.fullName,
-            online: clients.has(uid),
-            updatedAt: entry.updatedAt,
-          });
-        }
-        peers.sort((a, b) => Number(b.online) - Number(a.online) || b.updatedAt - a.updatedAt);
-
-        return new Response(JSON.stringify({
-          role: 'huflit',
-          campuses: HUFLIT_CAMPUSES,
-          students: peers.slice(0, 50),
-        }), {
-          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
-        });
-      } catch (err) {
-        return new Response(JSON.stringify({ error: err.message }), {
-          status: 400,
-          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
-        });
-      }
     }
 
     if (request.method === 'POST' && url.pathname === '/api/location/ping') {
@@ -342,6 +274,175 @@ export default {
       }
     }
 
+    if (request.method === 'GET' && url.pathname.startsWith('/add/')) {
+      const code = normalizeInviteCode(url.pathname.slice(5));
+      const owner = code ? await lookupInviteOwner(env, code) : null;
+      return new Response(renderInviteLandingHtml(code || '', Boolean(owner)), {
+        status: owner ? 200 : 404,
+        headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+      });
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/friends/invite') {
+      try {
+        const body = await request.json();
+        const session = await verifySession(body.token, env.JIROMAP_SESSION_SECRET);
+        if (!session) {
+          return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+            status: 401,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+        const code = await getOrCreateInvite(env, session.sub, Boolean(body.regenerate));
+        const friends = await readFriends(env, session.sub);
+        const origin = url.origin;
+        return new Response(JSON.stringify({
+          code,
+          inviteUrl: `${origin}/add/${code}`,
+          deepLink: `jiromap://add/${code}`,
+          friends,
+        }), {
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: err.message }), {
+          status: 400,
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      }
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/friends/accept-invite') {
+      try {
+        const body = await request.json();
+        const session = await verifySession(body.token, env.JIROMAP_SESSION_SECRET);
+        if (!session) {
+          return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+            status: 401,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+        const code = normalizeInviteCode(body.code || '');
+        if (!code) {
+          return new Response(JSON.stringify({ error: 'Mã mời hoặc liên kết không đúng định dạng' }), {
+            status: 400,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+        const ownerUserId = await lookupInviteOwner(env, code);
+        if (!ownerUserId) {
+          return new Response(JSON.stringify({ error: 'Không tìm thấy mã mời này' }), {
+            status: 404,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+        if (ownerUserId === session.sub) {
+          return new Response(JSON.stringify({ error: 'Đây là mã kết bạn của chính bạn' }), {
+            status: 400,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+
+        const { friendsA } = await linkMutualFriends(env, session.sub, ownerUserId);
+
+        const ownerWs = clients.get(ownerUserId);
+        if (ownerWs) {
+          try {
+            ownerWs.send(JSON.stringify({
+              type: 'friend_accepted',
+              fromUserId: session.sub,
+              displayName: session.sub,
+              timestamp: Date.now(),
+            }));
+            const callerTelemetry = telemetryStore.get(session.sub);
+            if (callerTelemetry) {
+              ownerWs.send(JSON.stringify({ type: 'friend_update', ...callerTelemetry }));
+            }
+          } catch (_) {}
+        }
+
+        const callerWs = clients.get(session.sub);
+        const ownerTelemetry = telemetryStore.get(ownerUserId);
+        if (callerWs && ownerTelemetry) {
+          try {
+            callerWs.send(JSON.stringify({ type: 'friend_update', ...ownerTelemetry }));
+          } catch (_) {}
+        }
+
+        return new Response(JSON.stringify({
+          ok: true,
+          friendId: ownerUserId,
+          friends: friendsA,
+          friendTelemetry: ownerTelemetry || null,
+        }), {
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: err.message }), {
+          status: 400,
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      }
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/friends/list') {
+      try {
+        const body = await request.json();
+        const session = await verifySession(body.token, env.JIROMAP_SESSION_SECRET);
+        if (!session) {
+          return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+            status: 401,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+        const friendIds = await readFriends(env, session.sub);
+        const items = friendIds.map((id) => ({
+          userId: id,
+          online: clients.has(id),
+          telemetry: telemetryStore.get(id) || null,
+        }));
+        return new Response(JSON.stringify({ friends: items }), {
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: err.message }), {
+          status: 400,
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      }
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/friends/remove') {
+      try {
+        const body = await request.json();
+        const session = await verifySession(body.token, env.JIROMAP_SESSION_SECRET);
+        if (!session) {
+          return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+            status: 401,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+        const targetId = body.friendId;
+        if (!isUserId(targetId)) {
+          return new Response(JSON.stringify({ error: 'Invalid friendId' }), {
+            status: 400,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+        const [listA, listB] = await Promise.all([readFriends(env, session.sub), readFriends(env, targetId)]);
+        const nextA = await saveFriends(env, session.sub, listA.filter((id) => id !== targetId));
+        await saveFriends(env, targetId, listB.filter((id) => id !== session.sub));
+        return new Response(JSON.stringify({ ok: true, friends: nextA }), {
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: err.message }), {
+          status: 400,
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      }
+    }
+
     if (request.method === 'POST' && url.pathname === '/api/friends/register-phone') {
       try {
         const body = await request.json();
@@ -361,9 +462,6 @@ export default {
         }
         phoneHashIndex.set(phoneHash, {
           userId: session.sub,
-          studentId: session.studentId || null,
-          fullName: session.fullName || null,
-          isHuflit: Boolean(session.isHuflit),
           updatedAt: Date.now(),
         });
         return new Response(JSON.stringify({ ok: true }), {
@@ -417,9 +515,6 @@ export default {
 
       server.accept();
       let currentUserId = null;
-      let currentRole = 'guest';
-      let currentFullName = null;
-      let currentStudentId = null;
       let authenticated = false;
       let windowStartedAt = Date.now();
       let messageCount = 0;
@@ -447,15 +542,11 @@ export default {
             authenticated = Boolean(session);
             if (session) {
               currentUserId = session.sub;
-              currentRole = resolveSessionRole(session);
-              currentFullName = session.fullName || null;
-              currentStudentId = session.studentId || null;
             }
             if (authenticated) {
               server.send(JSON.stringify({
                 type: 'authenticated',
                 userId: currentUserId,
-                role: currentRole,
               }));
             } else {
               server.close(1008, 'Authentication required');
@@ -469,19 +560,17 @@ export default {
             if (!currentUserId || data.userId !== currentUserId) return;
             if (clients.get(currentUserId) === server) return;
             clients.set(currentUserId, server);
-            if (currentRole === 'huflit') {
-              huflitDirectoryStore.set(currentUserId, {
-                userId: currentUserId,
-                studentId: currentStudentId || currentUserId.replace(/^sv_/, ''),
-                fullName: currentFullName || currentUserId,
-                updatedAt: Date.now(),
-              });
-            }
             server.send(JSON.stringify({
               type: 'registered',
               userId: currentUserId,
-              role: currentRole,
             }));
+            const friendIds = await readFriends(env, currentUserId);
+            for (const fid of friendIds) {
+              const latest = telemetryStore.get(fid);
+              if (latest) {
+                try { server.send(JSON.stringify({ type: 'friend_update', ...latest })); } catch (_) {}
+              }
+            }
             return;
           }
 
@@ -509,16 +598,16 @@ export default {
 
             const payload = JSON.stringify({ type: 'friend_update', ...telemetry });
 
-            // Định tuyến 1-1 hoặc Broadcast
-            if (data.targetId !== undefined && data.targetId !== null) {
-              if (!isUserId(data.targetId) || !clients.has(data.targetId)) return;
-              clients.get(data.targetId).send(payload);
-            } else {
-              clients.forEach((ws, uid) => {
-                if (uid !== currentUserId) {
-                  try { ws.send(payload); } catch (_) {}
-                }
-              });
+            const recipients = new Set();
+            if (isUserId(data.targetId)) recipients.add(data.targetId);
+            const mutual = await readFriends(env, currentUserId);
+            for (const fid of mutual) recipients.add(fid);
+            for (const uid of recipients) {
+              if (uid === currentUserId) continue;
+              const peerWs = clients.get(uid);
+              if (peerWs) {
+                try { peerWs.send(payload); } catch (_) {}
+              }
             }
           }
 
@@ -568,8 +657,7 @@ export default {
                 targetWs.send(JSON.stringify({
                   type: 'nudge',
                   fromUserId: currentUserId,
-                  displayName: currentFullName || (typeof data.displayName === 'string' ? data.displayName.slice(0, 80) : currentUserId),
-                  role: currentRole,
+                  displayName: typeof data.displayName === 'string' ? data.displayName.slice(0, 80) : currentUserId,
                   intensity: 'heavy',
                   timestamp: Date.now(),
                 }));

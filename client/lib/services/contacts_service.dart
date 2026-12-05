@@ -22,25 +22,16 @@ class DeviceContactEntry {
 
 class MatchedJiroUser {
   final String userId;
-  final String? studentId;
-  final String? fullName;
-  final bool isHuflit;
   final String phoneHash;
 
   const MatchedJiroUser({
     required this.userId,
-    this.studentId,
-    this.fullName,
-    required this.isHuflit,
     required this.phoneHash,
   });
 
   factory MatchedJiroUser.fromJson(Map<String, dynamic> json) {
     return MatchedJiroUser(
       userId: json['userId']?.toString() ?? '',
-      studentId: json['studentId']?.toString(),
-      fullName: json['fullName']?.toString(),
-      isHuflit: json['isHuflit'] == true,
       phoneHash: json['phoneHash']?.toString() ?? '',
     );
   }

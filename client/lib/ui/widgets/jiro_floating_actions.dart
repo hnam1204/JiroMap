@@ -133,7 +133,7 @@ class _RailButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fg = emphasized
-        ? (darkMode ? AppColors.huflitGlow : AppColors.accentBlue)
+        ? (darkMode ? AppColors.skyGlow : AppColors.accentBlue)
         : (darkMode ? AppTokens.textWhite : AppTokens.textPrimary);
 
     return Semantics(

@@ -99,7 +99,7 @@ class FriendStatusCard extends StatelessWidget {
                               style: TextStyle(
                                 color: isMoving
                                     ? (darkMode
-                                        ? AppColors.huflitGlow
+                                        ? AppColors.skyGlow
                                         : AppColors.accentBlue)
                                     : (darkMode
                                         ? AppTokens.textWhiteMuted
@@ -137,13 +137,13 @@ class FriendStatusCard extends StatelessWidget {
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(
                   color: darkMode
-                      ? AppColors.huflitGlow.withValues(alpha: 0.18)
-                      : AppColors.huflitBlue.withValues(alpha: 0.12),
+                      ? AppColors.skyGlow.withValues(alpha: 0.18)
+                      : AppColors.accentBlue.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(
                     color: darkMode
-                        ? AppColors.huflitGlow.withValues(alpha: 0.4)
-                        : AppColors.huflitBlue.withValues(alpha: 0.25),
+                        ? AppColors.skyGlow.withValues(alpha: 0.4)
+                        : AppColors.accentBlue.withValues(alpha: 0.25),
                   ),
                 ),
                 child: Row(
@@ -152,8 +152,8 @@ class FriendStatusCard extends StatelessWidget {
                     Icon(Icons.vibration_rounded,
                         size: 14,
                         color: darkMode
-                            ? AppColors.huflitGlow
-                            : AppColors.huflitBlue),
+                            ? AppColors.skyGlow
+                            : AppColors.accentBlue),
                     const SizedBox(width: 4),
                     Text(
                       'Huých',
@@ -161,8 +161,8 @@ class FriendStatusCard extends StatelessWidget {
                         fontSize: 11,
                         fontWeight: FontWeight.w800,
                         color: darkMode
-                            ? AppColors.huflitGlow
-                            : AppColors.huflitBlue,
+                            ? AppColors.skyGlow
+                            : AppColors.accentBlue,
                       ),
                     ),
                   ],

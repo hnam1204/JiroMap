@@ -33,7 +33,7 @@ class NotificationSheet extends StatelessWidget {
       case AppNotificationType.proximity:
         return AppColors.roseAlert;
       case AppNotificationType.nudge:
-        return AppColors.huflitBlue;
+        return AppColors.accentBlue;
       case AppNotificationType.system:
         return AppColors.primary;
     }

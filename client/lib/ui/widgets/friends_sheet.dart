@@ -1,45 +1,39 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/theme/app_tokens.dart';
-import '../../models/app_role.dart';
 import '../../models/telemetry_data.dart';
 import '../../services/contacts_service.dart';
+import '../../services/friend_invite_service.dart';
 import '../../services/haptic_motion_service.dart';
-import '../../services/huflit_auth_service.dart';
+import 'qr_scanner_dialog.dart';
 import 'tactile_motion.dart';
 
 class FriendsSheet extends StatefulWidget {
   final String myId;
   final String currentFriendId;
   final String? sessionToken;
-  final AppRole role;
-  final TelemetryData? friendData;
-  final bool backgroundEnabled;
-  final bool ghostMode;
+  final List<String> mutualFriendIds;
+  final Map<String, TelemetryData> friendsTelemetry;
   final ValueChanged<String> onSelectFriendId;
-  final ValueChanged<String> onSendFriendInvite;
   final ValueChanged<String>? onNudgeFriend;
-  final ValueChanged<HuflitCampusSpot>? onFocusCampus;
-  final VoidCallback? onRequestHuflitUpgrade;
-  final Future<bool> Function(bool enabled) onToggleBackground;
-  final ValueChanged<bool> onToggleGhostMode;
+  final Future<AcceptInviteResult> Function(String rawCodeOrUrl)
+      onAcceptInviteCode;
+  final Future<void> Function(String friendId) onRemoveFriend;
 
   const FriendsSheet({
     super.key,
     required this.myId,
     required this.currentFriendId,
     required this.sessionToken,
-    this.role = AppRole.guest,
-    required this.friendData,
-    required this.backgroundEnabled,
-    required this.ghostMode,
+    this.mutualFriendIds = const [],
+    this.friendsTelemetry = const {},
     required this.onSelectFriendId,
-    required this.onSendFriendInvite,
     this.onNudgeFriend,
-    this.onFocusCampus,
-    this.onRequestHuflitUpgrade,
-    required this.onToggleBackground,
-    required this.onToggleGhostMode,
+    required this.onAcceptInviteCode,
+    required this.onRemoveFriend,
   });
 
   @override
@@ -47,51 +41,135 @@ class FriendsSheet extends StatefulWidget {
 }
 
 class _FriendsSheetState extends State<FriendsSheet> {
+  final FriendInviteService _inviteService = FriendInviteService();
   final ContactsDiscoveryService _contactsService = ContactsDiscoveryService();
-  final HuflitAuthService _huflitService = HuflitAuthService();
-  final ShakeController _huflitLockShake = ShakeController();
-  late final TextEditingController _friendIdController;
-  final TextEditingController _myPhoneController = TextEditingController();
+  final TextEditingController _codeInputController = TextEditingController();
+  final ShakeController _codeErrorShake = ShakeController();
+
+  FriendInviteBundle? _inviteBundle;
+  bool _loadingInvite = true;
+  bool _submittingCode = false;
+  String? _statusMessage;
+  bool _statusIsError = false;
+  late List<String> _friendIds;
 
   bool _loadingContacts = false;
   bool _contactsLoaded = false;
-  bool _registeringPhone = false;
-  bool _loadingDirectory = false;
-  HuflitDirectoryResult? _directory;
-  late bool _bgEnabled;
-  late bool _ghost;
-  String? _statusMessage;
   List<MatchedJiroUser> _matchedUsers = const [];
-  List<DeviceContactEntry> _inviteCandidates = const [];
 
   @override
   void initState() {
     super.initState();
-    _friendIdController = TextEditingController(text: widget.currentFriendId);
-    _bgEnabled = widget.backgroundEnabled;
-    _ghost = widget.ghostMode;
-    if (widget.role.isHuflit && widget.sessionToken != null) {
-      _loadHuflitDirectory();
-    }
+    _friendIds = List<String>.from(widget.mutualFriendIds);
+    _loadInvite();
   }
 
   @override
   void dispose() {
-    _friendIdController.dispose();
-    _myPhoneController.dispose();
-    _huflitLockShake.dispose();
+    _codeInputController.dispose();
+    _codeErrorShake.dispose();
     super.dispose();
   }
 
-  Future<void> _loadHuflitDirectory() async {
-    if (widget.sessionToken == null || _loadingDirectory) return;
-    setState(() => _loadingDirectory = true);
-    final res = await _huflitService.fetchDirectory(token: widget.sessionToken!);
+  Future<void> _loadInvite({bool regenerate = false}) async {
+    final token = widget.sessionToken;
+    if (token == null || token.isEmpty) {
+      if (mounted) setState(() => _loadingInvite = false);
+      return;
+    }
+    setState(() => _loadingInvite = true);
+    try {
+      final bundle = await _inviteService.fetchMyInvite(
+        token: token,
+        regenerate: regenerate,
+      );
+      if (!mounted) return;
+      setState(() {
+        _loadingInvite = false;
+        if (bundle != null) {
+          _inviteBundle = bundle;
+          if (bundle.friendIds.isNotEmpty) {
+            _friendIds = bundle.friendIds;
+          }
+        }
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingInvite = false);
+    }
+  }
+
+  Future<void> _copyInviteLink() async {
+    final bundle = _inviteBundle;
+    if (bundle == null) return;
+    await Clipboard.setData(ClipboardData(text: bundle.inviteUrl));
+    await HapticMotionService.instance.selection();
     if (!mounted) return;
     setState(() {
-      _loadingDirectory = false;
-      _directory = res;
+      _statusMessage = 'Đã sao chép liên kết kết bạn (${bundle.code}).';
+      _statusIsError = false;
     });
+  }
+
+  Future<void> _shareInviteLink() async {
+    final bundle = _inviteBundle;
+    if (bundle == null) return;
+    await HapticMotionService.instance.selection();
+    await SharePlus.instance.share(
+      ShareParams(
+        subject: 'Kết bạn trên Jiro Map',
+        text:
+            'Kết bạn với tôi trên Jiro Map qua liên kết: ${bundle.inviteUrl}\nHoặc nhập mã mời: ${bundle.code}',
+      ),
+    );
+  }
+
+  Future<void> _openQrScanner() async {
+    await HapticMotionService.instance.selection();
+    if (!mounted) return;
+    final scannedCode = await showSpringDialog<String>(
+      context: context,
+      builder: (_) => const QrScannerDialog(),
+    );
+    if (scannedCode != null && mounted) {
+      _codeInputController.text = scannedCode;
+      await _submitCode(scannedCode);
+    }
+  }
+
+  Future<void> _submitCode([String? overrideRaw]) async {
+    final raw = (overrideRaw ?? _codeInputController.text).trim();
+    if (raw.isEmpty || _submittingCode) {
+      _codeErrorShake.shake(amplitude: 10);
+      await HapticMotionService.instance.vibrateError();
+      return;
+    }
+    setState(() {
+      _submittingCode = true;
+      _statusMessage = null;
+      _statusIsError = false;
+    });
+    final res = await widget.onAcceptInviteCode(raw);
+    if (!mounted) return;
+    if (res.ok) {
+      await HapticMotionService.instance.vibrateSuccess();
+      if (!mounted) return;
+      _codeInputController.clear();
+      setState(() {
+        _submittingCode = false;
+        if (res.friendIds.isNotEmpty) _friendIds = res.friendIds;
+        _statusMessage = 'Đã kết bạn 2 chiều với ${res.friendId}!';
+        _statusIsError = false;
+      });
+    } else {
+      _codeErrorShake.shake(amplitude: 12);
+      await HapticMotionService.instance.vibrateError();
+      if (!mounted) return;
+      setState(() {
+        _submittingCode = false;
+        _statusMessage = res.error ?? 'Mã mời không hợp lệ.';
+        _statusIsError = true;
+      });
+    }
   }
 
   Future<void> _scanContacts() async {
@@ -99,20 +177,19 @@ class _FriendsSheetState extends State<FriendsSheet> {
     setState(() {
       _loadingContacts = true;
       _statusMessage = null;
+      _statusIsError = false;
     });
-
     try {
       final granted = await _contactsService.requestPermission();
       if (!granted) {
         if (!mounted) return;
         setState(() {
           _loadingContacts = false;
-          _statusMessage =
-              'Chưa có quyền Danh bạ. Hãy bật trong Cài đặt khi muốn tìm bạn.';
+          _statusMessage = 'Chưa có quyền Danh bạ.';
+          _statusIsError = true;
         });
         return;
       }
-
       final entries = await _contactsService.loadContacts();
       List<MatchedJiroUser> matches = const [];
       if (widget.sessionToken != null && entries.isNotEmpty) {
@@ -121,59 +198,25 @@ class _FriendsSheetState extends State<FriendsSheet> {
           entries: entries,
         );
       }
-
-      final matchedHashes = matches.map((m) => m.phoneHash).toSet();
-      final unmatched = entries
-          .where((e) => !matchedHashes.contains(e.phoneHash))
-          .take(15)
-          .toList();
-
       if (!mounted) return;
       setState(() {
         _loadingContacts = false;
         _contactsLoaded = true;
         _matchedUsers = matches;
-        _inviteCandidates = unmatched;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _loadingContacts = false;
-        _statusMessage = 'Không thể đồng bộ danh bạ: $e';
-      });
-    }
-  }
-
-  Future<void> _linkMyPhone() async {
-    final phone = _myPhoneController.text.trim();
-    if (phone.isEmpty || widget.sessionToken == null || _registeringPhone) {
-      return;
-    }
-    setState(() => _registeringPhone = true);
-    try {
-      final ok = await _contactsService.registerMyPhone(
-        token: widget.sessionToken!,
-        rawPhone: phone,
-      );
-      if (!mounted) return;
-      setState(() {
-        _registeringPhone = false;
-        _statusMessage = ok
-            ? 'Đã liên kết SĐT (mã hóa SHA-256) để bạn bè tìm thấy bạn.'
-            : 'Số điện thoại chưa hợp lệ.';
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _registeringPhone = false;
-        _statusMessage = 'Lỗi liên kết SĐT: $e';
+        _statusMessage = 'Không thể quét danh bạ: $e';
+        _statusIsError = true;
       });
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final friend = widget.friendData;
+    final bundle = _inviteBundle;
 
     return Dialog(
       backgroundColor: Colors.transparent,
@@ -199,13 +242,13 @@ class _FriendsSheetState extends State<FriendsSheet> {
                       color: AppColors.accentBlue.withValues(alpha: 0.12),
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(Icons.groups_rounded,
+                    child: const Icon(Icons.qr_code_2_rounded,
                         color: AppColors.accentBlue, size: 20),
                   ),
                   const SizedBox(width: 10),
                   const Expanded(
                     child: Text(
-                      'Bạn bè & Quyền riêng tư',
+                      'Kết bạn & Mã QR',
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w800,
@@ -222,227 +265,235 @@ class _FriendsSheetState extends State<FriendsSheet> {
               ),
               const Divider(height: 18),
 
-              // 1. Trạng thái chia sẻ nền & Ghost mode
+              // 1. Auto-generated QR + Invite Link Card
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF0F172A), Color(0xFF1E3A5F)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(20),
                 ),
-                child: Column(
-                  children: [
-                    SwitchListTile.adaptive(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text(
-                        'Chia sẻ vị trí nền (Always)',
-                        style: TextStyle(
-                            fontSize: 13, fontWeight: FontWeight.w700),
-                      ),
-                      subtitle: const Text(
-                        'Tiếp tục cập nhật GPS khi khóa màn hình',
-                        style: TextStyle(fontSize: 11),
-                      ),
-                      value: _bgEnabled,
-                      onChanged: (val) async {
-                        final actual = await widget.onToggleBackground(val);
-                        if (mounted) setState(() => _bgEnabled = actual);
-                      },
-                    ),
-                    const Divider(height: 4),
-                    SwitchListTile.adaptive(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text(
-                        'Chế độ ẩn danh (Ghost Mode)',
-                        style: TextStyle(
-                            fontSize: 13, fontWeight: FontWeight.w700),
-                      ),
-                      subtitle: const Text(
-                        'Tạm dừng phát vị trí của bạn cho bạn bè',
-                        style: TextStyle(fontSize: 11),
-                      ),
-                      value: _ghost,
-                      onChanged: (val) {
-                        HapticMotionService.instance.selection();
-                        setState(() => _ghost = val);
-                        widget.onToggleGhostMode(val);
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // 2. Role-Gated Khu vực Sinh viên HUFLIT
-              _buildHuflitSection(context),
-              const SizedBox(height: 14),
-
-              // 3. Kết nối trực tiếp theo Friend ID
-              Text(
-                'Mã của bạn (${widget.role.shortBadge}): ${widget.myId}',
-                style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textMuted),
-              ),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _friendIdController,
-                      decoration: InputDecoration(
-                        hintText: 'Nhập ID bạn bè (vd: sv_24DH...)',
-                        hintStyle: const TextStyle(fontSize: 12),
-                        filled: true,
-                        fillColor: const Color(0xFFF8FAFC),
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 10),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide:
-                              const BorderSide(color: Color(0xFFE2E8F0)),
+                child: _loadingInvite
+                    ? const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 28),
+                        child: Center(
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white),
                         ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  ElevatedButton(
-                    onPressed: () {
-                      final target = _friendIdController.text.trim();
-                      if (target.isEmpty) return;
-                      widget.onSelectFriendId(target);
-                      widget.onSendFriendInvite(target);
-                      Navigator.pop(context);
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.accentBlue,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                    child: const Text('Kết nối',
-                        style: TextStyle(
-                            fontSize: 12, fontWeight: FontWeight.w800)),
-                  ),
-                ],
+                      )
+                    : bundle == null
+                        ? Row(
+                            children: [
+                              const Expanded(
+                                child: Text(
+                                  'Chưa kết nối máy chủ để tạo mã QR.',
+                                  style: TextStyle(
+                                      color: Colors.white70, fontSize: 12.5),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () => _loadInvite(),
+                                child: const Text('Thử lại',
+                                    style: TextStyle(color: AppColors.skyGlow)),
+                              ),
+                            ],
+                          )
+                        : Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(6),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: QrImageView(
+                                  data: bundle.inviteUrl,
+                                  size: 98,
+                                  padding: EdgeInsets.zero,
+                                  backgroundColor: Colors.white,
+                                ),
+                              ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        const Text(
+                                          'MÃ KẾT BẠN',
+                                          style: TextStyle(
+                                            color: AppColors.skyGlow,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: 0.9,
+                                          ),
+                                        ),
+                                        const Spacer(),
+                                        InkWell(
+                                          onTap: () =>
+                                              _loadInvite(regenerate: true),
+                                          child: const Icon(
+                                              Icons.refresh_rounded,
+                                              size: 16,
+                                              color: Colors.white70),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 4),
+                                    SelectableText(
+                                      bundle.code,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 19,
+                                        fontWeight: FontWeight.w900,
+                                        letterSpacing: 1.4,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: ElevatedButton.icon(
+                                            onPressed: _copyInviteLink,
+                                            icon: const Icon(
+                                                Icons.copy_rounded,
+                                                size: 14),
+                                            label: const Text('Sao chép',
+                                                style: TextStyle(
+                                                    fontSize: 11.5,
+                                                    fontWeight:
+                                                        FontWeight.w800)),
+                                            style: ElevatedButton.styleFrom(
+                                              backgroundColor:
+                                                  Colors.white.withValues(alpha: 0.16),
+                                              foregroundColor: Colors.white,
+                                              elevation: 0,
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      vertical: 8),
+                                              shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(12)),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: ElevatedButton.icon(
+                                            onPressed: _shareInviteLink,
+                                            icon: const Icon(
+                                                Icons.ios_share_rounded,
+                                                size: 14),
+                                            label: const Text('Gửi link',
+                                                style: TextStyle(
+                                                    fontSize: 11.5,
+                                                    fontWeight:
+                                                        FontWeight.w800)),
+                                            style: ElevatedButton.styleFrom(
+                                              backgroundColor:
+                                                  AppColors.accentBlue,
+                                              foregroundColor: Colors.white,
+                                              elevation: 0,
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      vertical: 8),
+                                              shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(12)),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
               ),
+              const SizedBox(height: 12),
 
-              if (friend != null) ...[
-                const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.all(10),
+              // 2. Scan QR & Paste Code / Link
+              SpringPressButton(
+                pressedScale: 0.96,
+                onTap: _openQrScanner,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF0FDF4),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFFBBF7D0)),
+                    color: AppColors.primary,
+                    borderRadius: BorderRadius.circular(16),
                   ),
-                  child: Row(
+                  child: const Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Icon(Icons.radio_button_checked,
-                          color: AppColors.emeraldPulse, size: 16),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          '${friend.userId} đang online • ${friend.speed.toInt()} km/h • Pin ${friend.battery}%',
-                          style: const TextStyle(
-                              fontSize: 12, fontWeight: FontWeight.w700),
+                      Icon(Icons.qr_code_scanner_rounded,
+                          color: AppColors.skyGlow, size: 20),
+                      SizedBox(width: 8),
+                      Text(
+                        'Quét mã QR để kết bạn ngay',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
-                      if (widget.onNudgeFriend != null)
-                        TextButton.icon(
-                          onPressed: () {
-                            widget.onNudgeFriend!(friend.userId);
-                          },
-                          icon: const Icon(Icons.vibration_rounded, size: 15),
-                          label: const Text(
-                            'Huých',
-                            style: TextStyle(
-                                fontSize: 11.5, fontWeight: FontWeight.w800),
-                          ),
-                          style: TextButton.styleFrom(
-                            foregroundColor: AppColors.huflitBlue,
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                        ),
                     ],
                   ),
                 ),
-              ],
-              const SizedBox(height: 14),
-
-              // 4. Liên kết SĐT & Tìm bạn từ Danh bạ (SHA-256)
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _myPhoneController,
-                      keyboardType: TextInputType.phone,
-                      decoration: InputDecoration(
-                        hintText: 'SĐT của bạn (tùy chọn)',
-                        hintStyle: const TextStyle(fontSize: 12),
-                        filled: true,
-                        fillColor: const Color(0xFFF8FAFC),
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 10),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide:
-                              const BorderSide(color: Color(0xFFE2E8F0)),
+              ),
+              const SizedBox(height: 10),
+              ShakeContainer(
+                controller: _codeErrorShake,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _codeInputController,
+                        textCapitalization: TextCapitalization.characters,
+                        onSubmitted: (_) => _submitCode(),
+                        decoration: InputDecoration(
+                          hintText: 'Hoặc dán link / mã JM-XXXXXX',
+                          hintStyle: const TextStyle(fontSize: 12),
+                          filled: true,
+                          fillColor: const Color(0xFFF8FAFC),
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 10),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide:
+                                const BorderSide(color: Color(0xFFE2E8F0)),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton(
-                    onPressed: _registeringPhone ? null : _linkMyPhone,
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+                    const SizedBox(width: 8),
+                    ElevatedButton(
+                      onPressed: _submittingCode ? null : () => _submitCode(),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.accentBlue,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
                       ),
+                      child: _submittingCode
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: Colors.white),
+                            )
+                          : const Text('Kết bạn',
+                              style: TextStyle(
+                                  fontSize: 12, fontWeight: FontWeight.w800)),
                     ),
-                    child: Text(
-                      _registeringPhone ? '...' : 'Gắn SĐT',
-                      style: const TextStyle(
-                          fontSize: 12, fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              ElevatedButton.icon(
-                onPressed: _loadingContacts ? null : _scanContacts,
-                icon: _loadingContacts
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white),
-                      )
-                    : const Icon(Icons.contacts_rounded, size: 18),
-                label: Text(
-                  _loadingContacts
-                      ? 'Đang quét danh bạ bảo mật...'
-                      : 'Tìm & mời bạn từ Danh bạ',
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
+                  ],
                 ),
               ),
 
@@ -450,299 +501,159 @@ class _FriendsSheetState extends State<FriendsSheet> {
                 const SizedBox(height: 8),
                 Text(
                   _statusMessage!,
-                  style: const TextStyle(
-                      fontSize: 11.5, color: AppColors.accentBlue),
-                ),
-              ],
-
-              if (_contactsLoaded) ...[
-                const SizedBox(height: 10),
-                if (_matchedUsers.isNotEmpty) ...[
-                  const Text(
-                    'Đang dùng Jiro Map:',
-                    style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: AppTokens.textPrimary),
-                  ),
-                  const SizedBox(height: 6),
-                  ..._matchedUsers.map(
-                    (user) => ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: CircleAvatar(
-                        radius: 16,
-                        backgroundColor: AppColors.emeraldPulse,
-                        child: Icon(
-                          user.isHuflit ? Icons.school : Icons.person,
-                          color: Colors.white,
-                          size: 16,
-                        ),
-                      ),
-                      title: Text(user.fullName ?? user.userId,
-                          style: const TextStyle(
-                              fontSize: 13, fontWeight: FontWeight.w700)),
-                      subtitle: Text(user.userId,
-                          style: const TextStyle(fontSize: 11)),
-                      trailing: TextButton(
-                        onPressed: () {
-                          widget.onSelectFriendId(user.userId);
-                          widget.onSendFriendInvite(user.userId);
-                          Navigator.pop(context);
-                        },
-                        child: const Text('Kết bạn'),
-                      ),
-                    ),
-                  ),
-                ],
-                if (_inviteCandidates.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Mời tham gia Jiro Map:',
-                    style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: AppTokens.textPrimary),
-                  ),
-                  const SizedBox(height: 4),
-                  ..._inviteCandidates.map(
-                    (entry) => ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: const CircleAvatar(
-                        radius: 16,
-                        backgroundColor: Color(0xFFE2E8F0),
-                        child: Icon(Icons.person_outline,
-                            size: 16, color: AppColors.textDark),
-                      ),
-                      title: Text(entry.displayName,
-                          style: const TextStyle(
-                              fontSize: 12.5, fontWeight: FontWeight.w700)),
-                      subtitle: Text(entry.rawPhone,
-                          style: const TextStyle(fontSize: 11)),
-                      trailing: TextButton(
-                        onPressed: () => _contactsService.inviteFriend(
-                          myId: widget.myId,
-                          friendName: entry.displayName,
-                        ),
-                        child: const Text('Mời'),
-                      ),
-                    ),
-                  ),
-                ],
-                if (_matchedUsers.isEmpty && _inviteCandidates.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 8),
-                    child: Text(
-                      'Danh bạ chưa có liên hệ hợp lệ nào.',
-                      style:
-                          TextStyle(fontSize: 12, color: AppColors.textMuted),
-                    ),
-                  ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHuflitSection(BuildContext context) {
-    if (!widget.role.isHuflit) {
-      return ShakeContainer(
-        controller: _huflitLockShake,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: () {
-            _huflitLockShake.shake(amplitude: 10);
-            HapticMotionService.instance.vibrateError();
-          },
-          child: Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF1F5F9),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFCBD5E1)),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: AppColors.huflitBlue.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(Icons.lock_rounded,
-                      color: AppColors.huflitBlue, size: 18),
-                ),
-                const SizedBox(width: 10),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Campus & Danh bạ Sinh viên HUFLIT',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.textDark,
-                        ),
-                      ),
-                      Text(
-                        'Chỉ mở khi đăng nhập bằng tài khoản sinh viên HUFLIT.',
-                        style: TextStyle(
-                            fontSize: 11, color: AppColors.textMuted),
-                      ),
-                    ],
-                  ),
-                ),
-                if (widget.onRequestHuflitUpgrade != null)
-                  TextButton(
-                    onPressed: () {
-                      Navigator.pop(context);
-                      widget.onRequestHuflitUpgrade!();
-                    },
-                    child: const Text(
-                      'Mở khóa',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.huflitBlue,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
-    final directory = _directory;
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF0F9FF),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFBAE6FD)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.school_rounded,
-                  size: 17, color: AppColors.huflitBlue),
-              const SizedBox(width: 6),
-              const Expanded(
-                child: Text(
-                  'Campus & Sinh viên HUFLIT',
                   style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.huflitBlue,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: _statusIsError
+                        ? AppColors.roseAlert
+                        : AppColors.emeraldPulse,
                   ),
                 ),
+              ],
+              const SizedBox(height: 14),
+
+              // 3. Mutual Friends List
+              Row(
+                children: [
+                  Text(
+                    'Bạn bè đã kết nối (${_friendIds.length})',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: AppTokens.textPrimary,
+                    ),
+                  ),
+                ],
               ),
-              if (_loadingDirectory)
-                const SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+              const SizedBox(height: 6),
+              if (_friendIds.isEmpty)
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: const Text(
+                    'Chưa có bạn bè nào. Gửi link mời hoặc quét QR của nhau để thấy vị trí ngay.',
+                    style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                  ),
                 )
               else
-                IconButton(
-                  icon: const Icon(Icons.refresh_rounded, size: 17),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                  onPressed: _loadHuflitDirectory,
+                ..._friendIds.map((fid) {
+                  final data = widget.friendsTelemetry[fid];
+                  final isSelected = fid == widget.currentFriendId;
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 6),
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? const Color(0xFFEFF6FF)
+                          : const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: isSelected
+                            ? const Color(0xFF93C5FD)
+                            : const Color(0xFFE2E8F0),
+                      ),
+                    ),
+                    child: ListTile(
+                      dense: true,
+                      onTap: () {
+                        widget.onSelectFriendId(fid);
+                        Navigator.pop(context);
+                      },
+                      leading: CircleAvatar(
+                        radius: 16,
+                        backgroundColor: data != null
+                            ? AppColors.emeraldPulse
+                            : AppColors.offline,
+                        child: const Icon(Icons.person_rounded,
+                            size: 16, color: Colors.white),
+                      ),
+                      title: Text(
+                        fid,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 12.5, fontWeight: FontWeight.w800),
+                      ),
+                      subtitle: Text(
+                        data != null
+                            ? '${data.speed.toInt()} km/h • Pin ${data.battery}%'
+                            : 'Chờ tín hiệu vị trí',
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (widget.onNudgeFriend != null)
+                            IconButton(
+                              tooltip: 'Huých rung',
+                              icon: const Icon(Icons.vibration_rounded,
+                                  size: 18, color: AppColors.accentBlue),
+                              onPressed: () => widget.onNudgeFriend!(fid),
+                            ),
+                          IconButton(
+                            tooltip: 'Xóa bạn',
+                            icon: const Icon(Icons.person_remove_outlined,
+                                size: 17, color: AppColors.textMuted),
+                            onPressed: () async {
+                              await widget.onRemoveFriend(fid);
+                              if (mounted) {
+                                setState(() => _friendIds.remove(fid));
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+
+              const SizedBox(height: 8),
+              // 4. Optional Contacts lookup
+              TextButton.icon(
+                onPressed: _loadingContacts ? null : _scanContacts,
+                icon: _loadingContacts
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.contacts_outlined, size: 16),
+                label: Text(
+                  _loadingContacts
+                      ? 'Đang kiểm tra danh bạ...'
+                      : 'Tìm bạn qua danh bạ SĐT',
+                  style: const TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+              ),
+              if (_contactsLoaded && _matchedUsers.isNotEmpty)
+                ..._matchedUsers.map(
+                  (u) => ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: const CircleAvatar(
+                      radius: 14,
+                      backgroundColor: AppColors.emeraldPulse,
+                      child: Icon(Icons.person, color: Colors.white, size: 14),
+                    ),
+                    title: Text(u.userId,
+                        style: const TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w700)),
+                    trailing: TextButton(
+                      onPressed: () {
+                        widget.onSelectFriendId(u.userId);
+                        Navigator.pop(context);
+                      },
+                      child: const Text('Xem'),
+                    ),
+                  ),
                 ),
             ],
           ),
-          if (directory != null && directory.campuses.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: directory.campuses.map((campus) {
-                return ActionChip(
-                  avatar: const Icon(Icons.location_on_rounded,
-                      size: 14, color: AppColors.huflitBlue),
-                  label: Text(
-                    campus.shortName,
-                    style: const TextStyle(
-                        fontSize: 11.5, fontWeight: FontWeight.w700),
-                  ),
-                  backgroundColor: Colors.white,
-                  side: const BorderSide(color: Color(0xFFBAE6FD)),
-                  onPressed: () {
-                    widget.onFocusCampus?.call(campus);
-                    Navigator.pop(context);
-                  },
-                );
-              }).toList(),
-            ),
-          ],
-          const SizedBox(height: 8),
-          if (directory == null || !directory.allowed)
-            Text(
-              directory?.error ?? 'Đang tải danh sách sinh viên HUFLIT...',
-              style:
-                  const TextStyle(fontSize: 11.5, color: AppColors.textMuted),
-            )
-          else if (directory.students.isEmpty)
-            const Text(
-              'Chưa có sinh viên HUFLIT khác đang trực tuyến lúc này.',
-              style: TextStyle(fontSize: 11.5, color: AppColors.textMuted),
-            )
-          else
-            ...directory.students.take(6).map(
-                  (peer) => ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: CircleAvatar(
-                      radius: 15,
-                      backgroundColor: peer.online
-                          ? AppColors.emeraldPulse
-                          : AppColors.huflitBlue,
-                      child: const Icon(Icons.school_rounded,
-                          size: 15, color: Colors.white),
-                    ),
-                    title: Text(
-                      peer.fullName,
-                      style: const TextStyle(
-                          fontSize: 12.5, fontWeight: FontWeight.w700),
-                    ),
-                    subtitle: Text(
-                      '${peer.studentId} • ${peer.online ? "Đang online" : "Gần đây"}',
-                      style: const TextStyle(fontSize: 11),
-                    ),
-                    trailing: Wrap(
-                      spacing: 4,
-                      children: [
-                        if (widget.onNudgeFriend != null && peer.online)
-                          IconButton(
-                            icon: const Icon(Icons.vibration_rounded,
-                                size: 17, color: AppColors.huflitBlue),
-                            tooltip: 'Huých rung máy',
-                            onPressed: () =>
-                                widget.onNudgeFriend!(peer.userId),
-                          ),
-                        TextButton(
-                          onPressed: () {
-                            widget.onSelectFriendId(peer.userId);
-                            widget.onSendFriendInvite(peer.userId);
-                            Navigator.pop(context);
-                          },
-                          child: const Text('Kết nối',
-                              style: TextStyle(fontWeight: FontWeight.w800)),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-        ],
+        ),
       ),
     );
   }

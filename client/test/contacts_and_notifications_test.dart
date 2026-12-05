@@ -1,9 +1,17 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:client/models/app_notification_item.dart';
 import 'package:client/services/contacts_service.dart';
+import 'package:client/services/friend_invite_service.dart';
 import 'package:client/services/local_notification_service.dart';
 
 void main() {
+  test('extracts normalized invite code from URL, deep link, and plain text', () {
+    expect(FriendInviteService.extractCode('https://jiromap.coongviec.workers.dev/add/JM-9X4K2A'), 'JM-9X4K2A');
+    expect(FriendInviteService.extractCode('jiromap://add/jm-ab12cd'), 'JM-AB12CD');
+    expect(FriendInviteService.extractCode('9x4k2a'), 'JM-9X4K2A');
+    expect(FriendInviteService.extractCode('not a valid code!!'), isNull);
+  });
+
   test('normalizes Vietnamese phone numbers consistently and hashes SHA-256', () {
     final p1 = ContactsDiscoveryService.normalizePhone('0901 234 567');
     final p2 = ContactsDiscoveryService.normalizePhone('+84 90-123-4567');

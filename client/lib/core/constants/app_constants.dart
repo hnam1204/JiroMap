@@ -27,18 +27,6 @@ class AppConstants {
     return uri.replace(scheme: scheme, path: '/api/session');
   }
 
-  static Uri get huflitVerifyEndpoint {
-    final uri = Uri.parse(defaultServerUrl);
-    final scheme = uri.scheme == 'wss' ? 'https' : 'http';
-    return uri.replace(scheme: scheme, path: '/api/huflit/verify');
-  }
-
-  static Uri get huflitDirectoryEndpoint {
-    final uri = Uri.parse(defaultServerUrl);
-    final scheme = uri.scheme == 'wss' ? 'https' : 'http';
-    return uri.replace(scheme: scheme, path: '/api/huflit/directory');
-  }
-
   static Uri get locationPingEndpoint {
     final uri = Uri.parse(defaultServerUrl);
     final scheme = uri.scheme == 'wss' ? 'https' : 'http';
@@ -55,5 +43,29 @@ class AppConstants {
     final uri = Uri.parse(defaultServerUrl);
     final scheme = uri.scheme == 'wss' ? 'https' : 'http';
     return uri.replace(scheme: scheme, path: '/api/friends/match');
+  }
+
+  static Uri get friendsInviteEndpoint {
+    final uri = Uri.parse(defaultServerUrl);
+    final scheme = uri.scheme == 'wss' ? 'https' : 'http';
+    return uri.replace(scheme: scheme, path: '/api/friends/invite');
+  }
+
+  static Uri get friendsAcceptInviteEndpoint {
+    final uri = Uri.parse(defaultServerUrl);
+    final scheme = uri.scheme == 'wss' ? 'https' : 'http';
+    return uri.replace(scheme: scheme, path: '/api/friends/accept-invite');
+  }
+
+  static Uri get friendsListEndpoint {
+    final uri = Uri.parse(defaultServerUrl);
+    final scheme = uri.scheme == 'wss' ? 'https' : 'http';
+    return uri.replace(scheme: scheme, path: '/api/friends/list');
+  }
+
+  static Uri get friendsRemoveEndpoint {
+    final uri = Uri.parse(defaultServerUrl);
+    final scheme = uri.scheme == 'wss' ? 'https' : 'http';
+    return uri.replace(scheme: scheme, path: '/api/friends/remove');
   }
 }

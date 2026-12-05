@@ -3,10 +3,16 @@ import 'package:flutter/material.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import '../models/telemetry_data.dart';
 
+class _FriendMarkerHandle {
+  Circle circle;
+  Symbol symbol;
+
+  _FriendMarkerHandle({required this.circle, required this.symbol});
+}
+
 class MapMarkerService {
   Future<void> _updateQueue = Future<void>.value();
-  Circle? _friendCircle;
-  Symbol? _friendSymbol;
+  final Map<String, _FriendMarkerHandle> _markers = {};
 
   Future<void> updateFriendMarker(
       MapLibreMapController controller, TelemetryData data) {
@@ -16,27 +22,26 @@ class MapMarkerService {
   Future<void> _updateFriendMarker(
       MapLibreMapController controller, TelemetryData data) async {
     final pos = LatLng(data.lat, data.lng);
+    final existing = _markers[data.userId];
 
-    try {
-      if (_friendCircle != null) {
+    if (existing != null) {
+      try {
         await controller.updateCircle(
-            _friendCircle!, CircleOptions(geometry: pos));
-      }
-      if (_friendSymbol != null) {
+            existing.circle, CircleOptions(geometry: pos));
         await controller.updateSymbol(
-            _friendSymbol!,
-            SymbolOptions(
-              geometry: pos,
-              textField: '${data.userId}\n${data.speed.toInt()} km/h',
-            ));
+          existing.symbol,
+          SymbolOptions(
+            geometry: pos,
+            textField: '${data.userId}\n${data.speed.toInt()} km/h',
+          ),
+        );
+        return;
+      } catch (_) {
+        _markers.remove(data.userId);
       }
-      if (_friendCircle != null && _friendSymbol != null) return;
-    } catch (_) {
-      _friendCircle = null;
-      _friendSymbol = null;
     }
 
-    _friendCircle = await controller.addCircle(CircleOptions(
+    final circle = await controller.addCircle(CircleOptions(
       geometry: pos,
       circleColor: '#E11D48',
       circleRadius: 10.0,
@@ -44,7 +49,7 @@ class MapMarkerService {
       circleStrokeColor: '#FFFFFF',
     ));
 
-    _friendSymbol = await controller.addSymbol(SymbolOptions(
+    final symbol = await controller.addSymbol(SymbolOptions(
       geometry: pos,
       textField: '${data.userId}\n${data.speed.toInt()} km/h',
       fontNames: const ['Noto Sans Regular'],
@@ -54,22 +59,23 @@ class MapMarkerService {
       textHaloWidth: 2.0,
       textOffset: const Offset(0, -2.2),
     ));
+
+    _markers[data.userId] = _FriendMarkerHandle(circle: circle, symbol: symbol);
   }
 
-  Future<void> clearFriendMarker(MapLibreMapController controller) {
+  Future<void> clearFriendMarker(MapLibreMapController controller,
+      [String? userId]) {
     return _enqueue(() async {
-      try {
-        if (_friendCircle != null) {
-          await controller.removeCircle(_friendCircle!);
-        }
-        if (_friendSymbol != null) {
-          await controller.removeSymbol(_friendSymbol!);
-        }
-      } catch (_) {
-        // Ignore stale marker handles when the map style reloads or disposes.
-      } finally {
-        _friendCircle = null;
-        _friendSymbol = null;
+      final targets = userId != null
+          ? [if (_markers.containsKey(userId)) userId]
+          : _markers.keys.toList();
+      for (final id in targets) {
+        final handle = _markers.remove(id);
+        if (handle == null) continue;
+        try {
+          await controller.removeCircle(handle.circle);
+          await controller.removeSymbol(handle.symbol);
+        } catch (_) {}
       }
     });
   }
@@ -81,7 +87,6 @@ class MapMarkerService {
   }
 
   void reset() {
-    _friendCircle = null;
-    _friendSymbol = null;
+    _markers.clear();
   }
 }

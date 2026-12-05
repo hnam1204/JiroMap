@@ -57,6 +57,21 @@
 	<string>Jiro Map cần quyền vị trí nền để tiếp tục cập nhật vị trí an toàn với bạn bè khi khóa màn hình.</string>
 	<key>NSContactsUsageDescription</key>
 	<string>Jiro Map chỉ dùng danh bạ khi bạn chủ động tìm và mời bạn bè đang dùng ứng dụng.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Jiro Map cần quyền Camera để quét mã QR kết bạn trực tiếp với bạn bè.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.bump.tracker.client</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>jiromap</string>
+			</array>
+		</dict>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>

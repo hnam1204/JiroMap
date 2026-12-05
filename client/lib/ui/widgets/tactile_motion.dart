@@ -175,12 +175,12 @@ class _ShakeContainerState extends State<ShakeContainer>
 
 class ShockwaveController extends ChangeNotifier {
   int _nonce = 0;
-  Color _color = AppColors.huflitGlow;
+  Color _color = AppColors.skyGlow;
 
   int get nonce => _nonce;
   Color get color => _color;
 
-  void pulse({Color color = AppColors.huflitGlow}) {
+  void pulse({Color color = AppColors.skyGlow}) {
     _color = color;
     _nonce++;
     notifyListeners();

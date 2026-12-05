@@ -1,21 +1,21 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:app_links/app_links.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/utils/toast_service.dart';
 import '../../models/app_notification_item.dart';
-import '../../models/app_role.dart';
 import '../../models/app_update_info.dart';
 import '../../models/connection_config.dart';
-import '../../models/session_credential.dart';
 import '../../models/telemetry_data.dart';
 import '../../services/app_update_service.dart';
+import '../../services/friend_invite_service.dart';
 import '../../services/haptic_motion_service.dart';
-import '../../services/huflit_auth_service.dart';
 import '../../services/local_notification_service.dart';
 import '../../services/location_service.dart';
 import '../../services/map_marker_service.dart';
@@ -27,7 +27,6 @@ import '../widgets/jiro_top_bar.dart';
 import '../widgets/chat_sheet.dart';
 import '../widgets/friend_status_card.dart';
 import '../widgets/friends_sheet.dart';
-import '../widgets/huflit_login_dialog.dart';
 import '../widgets/notification_sheet.dart';
 import '../widgets/scratch_map_dialog.dart';
 import '../widgets/settings_dialog.dart';
@@ -35,22 +34,21 @@ import '../widgets/tactile_motion.dart';
 import '../widgets/update_banner.dart';
 
 class MapScreen extends StatefulWidget {
-  final SessionCredential? initialCredential;
-
-  const MapScreen({super.key, this.initialCredential});
+  const MapScreen({super.key});
 
   @override
   State<MapScreen> createState() => _MapScreenState();
 }
 
 class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
-  static const _bgPrefKey = 'jiromap.background_location_enabled';
-  static const _ghostPrefKey = 'jiromap.ghost_mode_enabled';
+  static const _ornamentsChannel = MethodChannel('jiromap/map_ornaments');
   final LocationService _locationService = LocationService();
   final WebSocketService _socketService = WebSocketService();
   final MapMarkerService _markerService = MapMarkerService();
   final SessionService _sessionService = SessionService();
+  final FriendInviteService _inviteService = FriendInviteService();
   final AppUpdateService _updateService = AppUpdateService();
+  final AppLinks _appLinks = AppLinks();
   final ShakeController _hudShakeController = ShakeController();
   final ShockwaveController _shockwaveController = ShockwaveController();
 
@@ -70,33 +68,32 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   bool _mapBumpActive = false;
 
   Position? _myCurrentPosition;
-  TelemetryData? _friendData;
-  Timer? _friendExpiryTimer;
+  final Map<String, TelemetryData> _friendsTelemetry = {};
+  final Map<String, Timer> _friendExpiryTimers = {};
+  List<String> _mutualFriendIds = const [];
+  String? _pendingInviteCode;
+  StreamSubscription<Uri>? _linkSubscription;
   DateTime? _lastTelemetrySentAt;
   String? _sessionToken;
-  SessionCredential? _currentCredential;
   AppUpdateSnapshot? _updateSnapshot;
   bool _updateBannerDismissed = false;
   bool _isHybridMap = false;
   bool _isInBackground = false;
   bool _backgroundEnabled = false;
-  bool _ghostMode = false;
   int _batteryLevel = 100;
+
+  TelemetryData? get _activeFriendData =>
+      _friendsTelemetry[_config.friendId] ??
+      (_friendsTelemetry.isNotEmpty ? _friendsTelemetry.values.first : null);
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     unawaited(LocalNotificationService.instance.initialize());
-    if (widget.initialCredential != null) {
-      _currentCredential = widget.initialCredential;
-      _sessionToken = widget.initialCredential!.token;
-      _config.myId = widget.initialCredential!.userId;
-      _connectSocket();
-    } else {
-      // The map must remain interactive while an anonymous session is issued.
-      unawaited(_bootstrapSession());
-    }
+    _listenForInviteLinks();
+    // The map must remain interactive while an anonymous session is issued.
+    unawaited(_bootstrapSession());
     unawaited(_checkForUpdates());
     unawaited(_refreshBatteryLevel());
     _bootstrapLocationAndApp();
@@ -105,8 +102,12 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _linkSubscription?.cancel();
     _locationService.stopTracking();
-    _friendExpiryTimer?.cancel();
+    for (final t in _friendExpiryTimers.values) {
+      t.cancel();
+    }
+    _friendExpiryTimers.clear();
     _socketService.disconnect();
     _hudShakeController.dispose();
     _shockwaveController.dispose();
@@ -129,10 +130,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _bootstrapLocationAndApp() async {
-    final prefs = await SharedPreferences.getInstance();
-    _backgroundEnabled = prefs.getBool(_bgPrefKey) ?? false;
-    _ghostMode = prefs.getBool(_ghostPrefKey) ?? false;
-    final granted = await _locationService.hasPermission();
+    final permission = await _locationService.permissionStatus();
+    _backgroundEnabled = permission == LocationPermission.always;
+    final granted = permission == LocationPermission.whileInUse ||
+        permission == LocationPermission.always;
     if (!granted) {
       if (mounted) setState(() => _isLocating = false);
       return;
@@ -143,6 +144,97 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     _startTrackingStream();
     unawaited(_resolveInitialLocation());
     if (mounted) setState(() => _isLocating = false);
+  }
+
+  void _listenForInviteLinks() {
+    if (kIsWeb) return;
+    unawaited(() async {
+      try {
+        final initial = await _appLinks.getInitialLink();
+        if (initial != null) _handleIncomingUri(initial);
+      } catch (_) {}
+    }());
+    _linkSubscription = _appLinks.uriLinkStream.listen(
+      _handleIncomingUri,
+      onError: (_) {},
+    );
+  }
+
+  void _handleIncomingUri(Uri uri) {
+    final code = FriendInviteService.extractCode(uri.toString());
+    if (code == null) return;
+    if (_sessionToken == null) {
+      _pendingInviteCode = code;
+      return;
+    }
+    unawaited(_acceptInviteAndNotify(code));
+  }
+
+  Future<AcceptInviteResult> _acceptInviteAndNotify(String rawCodeOrUrl) async {
+    final token = _sessionToken;
+    if (token == null) {
+      return const AcceptInviteResult(
+        ok: false,
+        error: 'Chưa sẵn sàng phiên kết nối.',
+      );
+    }
+    final res = await _inviteService.acceptInvite(
+      token: token,
+      rawCodeOrUrl: rawCodeOrUrl,
+    );
+    if (!mounted) return res;
+    if (res.ok && res.friendId != null) {
+      await HapticMotionService.instance.vibrateSuccess();
+      if (!mounted) return res;
+      setState(() {
+        _mutualFriendIds = res.friendIds;
+        _config.friendId = res.friendId!;
+        if (res.friendTelemetry != null) {
+          _friendsTelemetry[res.friendId!] = res.friendTelemetry!;
+        }
+      });
+      if (_mapController != null && res.friendTelemetry != null) {
+        unawaited(_markerService.updateFriendMarker(
+            _mapController!, res.friendTelemetry!));
+      }
+      _shockwaveController.pulse(color: AppColors.emeraldPulse);
+      ToastService.show(
+        context,
+        message: 'Đã kết bạn 2 chiều với ${res.friendId}!',
+        icon: Icons.how_to_reg_rounded,
+      );
+    }
+    return res;
+  }
+
+  Future<void> _syncMutualFriends() async {
+    final token = _sessionToken;
+    if (token == null) return;
+    try {
+      final list = await _inviteService.fetchFriendsList(token: token);
+      if (!mounted) return;
+      setState(() {
+        _mutualFriendIds = list.map((e) => e.userId).toList();
+        if ((_config.friendId == AppConstants.defaultFriendId ||
+                _config.friendId.isEmpty) &&
+            _mutualFriendIds.isNotEmpty) {
+          _config.friendId = _mutualFriendIds.first;
+        }
+        for (final peer in list) {
+          if (peer.telemetry != null) {
+            _friendsTelemetry[peer.userId] = peer.telemetry!;
+          }
+        }
+      });
+      if (_mapController != null) {
+        for (final peer in list) {
+          if (peer.telemetry != null) {
+            unawaited(_markerService.updateFriendMarker(
+                _mapController!, peer.telemetry!));
+          }
+        }
+      }
+    } catch (_) {}
   }
 
   Future<void> _checkForUpdates() async {
@@ -168,11 +260,16 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           cached ?? await _sessionService.create(endpoint: endpoint);
       if (!mounted) return;
       setState(() {
-        _currentCredential = credential;
         _sessionToken = credential.token;
         _config.myId = credential.userId;
       });
       _connectSocket();
+      unawaited(_syncMutualFriends());
+      final pending = _pendingInviteCode;
+      if (pending != null) {
+        _pendingInviteCode = null;
+        unawaited(_acceptInviteAndNotify(pending));
+      }
     } catch (_) {
       if (mounted) setState(() => _isConnected = false);
     }
@@ -232,8 +329,6 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
 
         _applyUserPosition(pos, center: true);
 
-        if (_ghostMode) return;
-
         final safeSpeed =
             (speed.isFinite && speed >= 0 && speed <= 500) ? speed : 0.0;
         final safeHeading = (pos.heading.isFinite &&
@@ -258,13 +353,14 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         if (_lastTelemetrySentAt == null ||
             now.difference(_lastTelemetrySentAt!) >= minInterval) {
           _lastTelemetrySentAt = now;
+          final explicitTarget = _mutualFriendIds.isEmpty ? _config.friendId : null;
           if (_isConnected && !_isInBackground) {
-            _socketService.sendLocation(telemetry, targetId: _config.friendId);
+            _socketService.sendLocation(telemetry, targetId: explicitTarget);
           } else if (_sessionToken != null) {
             unawaited(_locationService.sendBackgroundPing(
               token: _sessionToken!,
               data: telemetry,
-              targetId: _config.friendId,
+              targetId: explicitTarget,
             ));
           }
         }
@@ -287,15 +383,20 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         final age = DateTime.now()
             .difference(DateTime.fromMillisecondsSinceEpoch(data.timestamp));
         if (age > const Duration(minutes: 2) || age.isNegative) return;
-        _friendExpiryTimer?.cancel();
-        _friendExpiryTimer = Timer(const Duration(seconds: 45), () {
+        _friendExpiryTimers[data.userId]?.cancel();
+        _friendExpiryTimers[data.userId] = Timer(const Duration(seconds: 45), () {
           if (!mounted) return;
-          setState(() => _friendData = null);
+          setState(() => _friendsTelemetry.remove(data.userId));
           if (_mapController != null) {
-            _markerService.clearFriendMarker(_mapController!);
+            _markerService.clearFriendMarker(_mapController!, data.userId);
           }
         });
-        setState(() => _friendData = data);
+        setState(() {
+          _friendsTelemetry[data.userId] = data;
+          if (_config.friendId == AppConstants.defaultFriendId) {
+            _config.friendId = data.userId;
+          }
+        });
         if (_mapController != null) {
           _markerService.updateFriendMarker(_mapController!, data);
         }
@@ -350,6 +451,9 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           senderId: event.fromUserId,
           showSystemBanner: _isInBackground,
         ));
+        if (event.accepted) {
+          unawaited(_syncMutualFriends());
+        }
         if (!_isInBackground) {
           unawaited(HapticMotionService.instance.vibrateSuccess());
           ToastService.show(
@@ -370,11 +474,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           showSystemBanner: _isInBackground,
         ));
         if (!_isInBackground) {
-          _triggerVisualNudge(
-            color: event.role.isHuflit
-                ? AppColors.huflitGlow
-                : AppColors.roseAlert,
-          );
+          _triggerVisualNudge(color: AppColors.skyGlow);
           ToastService.show(
             context,
             message: '${event.displayName} vừa huých rung máy bạn!',
@@ -385,7 +485,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     );
   }
 
-  void _triggerVisualNudge({Color color = AppColors.huflitGlow}) {
+  void _triggerVisualNudge({Color color = AppColors.skyGlow}) {
     _hudShakeController.shake(amplitude: 16);
     _shockwaveController.pulse(color: color);
     if (!MediaQuery.disableAnimationsOf(context) &&
@@ -417,14 +517,21 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     setState(() => _cameraBearingDeg = 0.0);
   }
 
+  Future<void> _hideIosMapOrnaments() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return;
+    try {
+      await _ornamentsChannel.invokeMethod<bool>('hideAttribution');
+    } catch (_) {}
+  }
+
   void _sendNudge(String targetId) {
     final sent = _socketService.sendNudge(
       myId: _config.myId,
       targetId: targetId,
-      displayName: _currentCredential?.fullName ?? _config.myId,
+      displayName: _config.myId,
     );
     if (sent) {
-      _shockwaveController.pulse(color: AppColors.huflitBlue);
+      _shockwaveController.pulse(color: AppColors.accentBlue);
       unawaited(HapticMotionService.instance.tapMedium());
     } else {
       _hudShakeController.shake(amplitude: 9);
@@ -520,114 +627,36 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         myId: _config.myId,
         currentFriendId: _config.friendId,
         sessionToken: _sessionToken,
-        role: _currentCredential?.role ?? AppRole.guest,
-        friendData: _friendData,
-        backgroundEnabled: _backgroundEnabled,
-        ghostMode: _ghostMode,
+        mutualFriendIds: _mutualFriendIds,
+        friendsTelemetry: Map<String, TelemetryData>.from(_friendsTelemetry),
         onSelectFriendId: (friendId) {
           setState(() => _config.friendId = friendId);
-        },
-        onSendFriendInvite: (targetId) {
-          final sent = _socketService.sendFriendSignal(
-            myId: _config.myId,
-            targetId: targetId,
-            displayName: _currentCredential?.fullName ?? _config.myId,
-          );
-          ToastService.show(
-            context,
-            message: sent
-                ? 'Đã gửi lời mời kết bạn tới $targetId'
-                : 'Đã chuyển mục tiêu theo dõi sang $targetId',
-            icon: Icons.person_add_alt_1_rounded,
-          );
+          final target = _friendsTelemetry[friendId];
+          if (target != null) {
+            _mapController?.animateCamera(
+              CameraUpdate.newLatLngZoom(
+                  LatLng(target.lat, target.lng), AppConstants.defaultZoom),
+            );
+          }
         },
         onNudgeFriend: _sendNudge,
-        onFocusCampus: (campus) {
-          _mapController?.animateCamera(
-            CameraUpdate.newLatLngZoom(
-              LatLng(campus.lat, campus.lng),
-              16.4,
-            ),
+        onAcceptInviteCode: _acceptInviteAndNotify,
+        onRemoveFriend: (friendId) async {
+          final token = _sessionToken;
+          if (token == null) return;
+          final next = await _inviteService.removeFriend(
+            token: token,
+            friendId: friendId,
           );
-          ToastService.show(
-            context,
-            message: 'Đang xem ${campus.name}',
-            icon: Icons.school_rounded,
-          );
-        },
-        onRequestHuflitUpgrade: _openHuflitLogin,
-        onToggleBackground: (enabled) async {
-          bool finalValue = false;
-          if (enabled) {
-            finalValue = await _locationService.requestAlwaysPermission();
-            if (!finalValue && mounted) {
-              ToastService.show(
-                context,
-                message: 'Hãy cấp quyền "Luôn cho phép" (Always) trong Cài đặt.',
-                icon: Icons.settings_outlined,
-              );
-            }
-          }
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setBool(_bgPrefKey, finalValue);
-          if (!mounted) return finalValue;
-          setState(() => _backgroundEnabled = finalValue);
-          _startTrackingStream();
-          return finalValue;
-        },
-        onToggleGhostMode: (enabled) async {
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setBool(_ghostPrefKey, enabled);
           if (!mounted) return;
-          setState(() => _ghostMode = enabled);
-          ToastService.show(
-            context,
-            message: enabled
-                ? 'Đã bật chế độ ẩn danh (tạm dừng gửi GPS)'
-                : 'Đã tắt chế độ ẩn danh',
-            icon: enabled ? Icons.visibility_off_rounded : Icons.visibility_rounded,
-          );
-        },
-      ),
-    );
-  }
-
-  Future<void> _handleHuflitLogout() async {
-    await HuflitAuthService().logout();
-    if (!mounted) return;
-    setState(() {
-      _currentCredential = null;
-    });
-    await _bootstrapSession();
-    if (mounted) {
-      ToastService.show(
-        context,
-        message: 'Đã chuyển về chế độ Vào thẳng (Khách)',
-        icon: Icons.logout_rounded,
-      );
-    }
-  }
-
-  void _openHuflitLogin() {
-    showSpringDialog<void>(
-      context: context,
-      builder: (_) => HuflitLoginDialog(
-        currentCredential: _currentCredential,
-        onLoginSuccess: (cred) {
           setState(() {
-            _currentCredential = cred;
-            _sessionToken = cred.token;
-            _config.myId = cred.userId;
+            _mutualFriendIds = next;
+            _friendsTelemetry.remove(friendId);
           });
-          _socketService.disconnect();
-          _connectSocket();
-          ToastService.show(
-            context,
-            message: 'Đã xác thực sinh viên: ${cred.fullName ?? cred.studentId}',
-            icon: Icons.verified_user_rounded,
-          );
+          if (_mapController != null) {
+            unawaited(_markerService.clearFriendMarker(_mapController!, friendId));
+          }
         },
-        onLogout: () => unawaited(_handleHuflitLogout()),
       ),
     );
   }
@@ -657,9 +686,6 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       context: context,
       builder: (_) => SettingsDialog(
         config: _config,
-        credential: _currentCredential,
-        onOpenHuflitLogin: _openHuflitLogin,
-        onLogoutHuflit: () => unawaited(_handleHuflitLogout()),
         onSave: (newCfg) {
           final serverChanged = newCfg.serverUrl != _config.serverUrl;
           setState(() {
@@ -693,14 +719,11 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                 _myCurrentPosition!.latitude, _myCurrentPosition!.longitude)
             : const LatLng(AppConstants.defaultLat, AppConstants.defaultLng));
 
+    final activeFriend = _activeFriendData;
     String? statusChipText;
     IconData? statusChipIcon;
     Color? statusChipColor;
-    if (_ghostMode) {
-      statusChipText = 'Đang ẩn danh (Ghost Mode)';
-      statusChipIcon = Icons.visibility_off_rounded;
-      statusChipColor = AppColors.iceCyan;
-    } else if (_batteryLevel <= 15) {
+    if (_batteryLevel <= 15) {
       statusChipText = 'Pin yếu $_batteryLevel%';
       statusChipIcon = Icons.battery_alert_rounded;
       statusChipColor = AppColors.roseAlert;
@@ -723,7 +746,9 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
               compassEnabled: false,
               trackCameraPosition: true,
               attributionButtonPosition: AttributionButtonPosition.bottomLeft,
-              attributionButtonMargins: const math.Point<num>(12, 16),
+              attributionButtonMargins: const math.Point<num>(-1000, -1000),
+              attributionButtonColor: Colors.transparent,
+              logoViewMargins: const math.Point<num>(-1000, -1000),
               onCameraMove: _updateBearingFromCamera,
               locationSource: const ManualLocationSource(),
               myLocationEnabled: true,
@@ -732,15 +757,18 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
               myLocationRenderMode: MyLocationRenderMode.normal,
               onMapCreated: (c) {
                 _mapController = c;
+                unawaited(_hideIosMapOrnaments());
               },
               onStyleLoadedCallback: () {
                 _styleLoaded = true;
+                unawaited(_hideIosMapOrnaments());
                 final position = _myCurrentPosition;
                 if (position != null) _applyUserPosition(position, center: true);
                 final controller = _mapController;
-                final friend = _friendData;
-                if (controller != null && friend != null) {
-                  unawaited(_markerService.updateFriendMarker(controller, friend));
+                if (controller != null) {
+                  for (final data in _friendsTelemetry.values) {
+                    unawaited(_markerService.updateFriendMarker(controller, data));
+                  }
                 }
               },
             ),
@@ -828,11 +856,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                     builder: (context, items, _) {
                       final unread = items.where((item) => !item.isRead).length;
                       return JiroTopBar(
-                        userId: _currentCredential?.studentId ?? _config.myId,
-                        fullName: _currentCredential?.fullName,
+                        userId: _config.myId,
                         isOnline: _isConnected,
-                        isHuflit: _currentCredential?.isHuflit ?? false,
-                        role: _currentCredential?.role ?? AppRole.guest,
                         darkMode: darkHud,
                         statusChipText: statusChipText,
                         statusChipIcon: statusChipIcon,
@@ -840,7 +865,6 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                         unreadNotifications: unread,
                         onNotifications: _openNotifications,
                         onProfile: _openSettings,
-                        onHuflitLogin: _openHuflitLogin,
                       );
                     },
                   ),
@@ -886,7 +910,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                 ),
 
                 // Friend Telemetry Card (clear of right rail and bottom dock)
-                if (_friendData != null)
+                if (activeFriend != null)
                   Positioned(
                     left: 16,
                     right: 78,
@@ -894,14 +918,14 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: FriendStatusCard(
-                        data: _friendData!,
+                        data: activeFriend,
                         darkMode: darkHud,
                         onTap: () => _mapController?.animateCamera(
                           CameraUpdate.newLatLngZoom(
-                              LatLng(_friendData!.lat, _friendData!.lng),
+                              LatLng(activeFriend.lat, activeFriend.lng),
                               AppConstants.defaultZoom),
                         ),
-                        onNudge: () => _sendNudge(_friendData!.userId),
+                        onNudge: () => _sendNudge(activeFriend.userId),
                       ),
                     ),
                   ),

@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:web_socket_channel/web_socket_channel.dart';
-import '../models/app_role.dart';
 import '../models/telemetry_data.dart';
 
 class IncomingChatMessage {
@@ -35,13 +34,11 @@ class IncomingFriendEvent {
 class IncomingNudgeEvent {
   final String fromUserId;
   final String displayName;
-  final AppRole role;
   final DateTime timestamp;
 
   const IncomingNudgeEvent({
     required this.fromUserId,
     required this.displayName,
-    required this.role,
     required this.timestamp,
   });
 }
@@ -134,7 +131,6 @@ class WebSocketService {
                 displayName: data['displayName']?.toString() ??
                     data['fromUserId']?.toString() ??
                     'Bạn bè',
-                role: AppRole.fromWire(data['role']),
                 timestamp: DateTime.fromMillisecondsSinceEpoch(
                   (data['timestamp'] as num?)?.toInt() ??
                       DateTime.now().millisecondsSinceEpoch,
