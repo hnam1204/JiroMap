@@ -6,6 +6,7 @@ class JiroTopBar extends StatelessWidget {
   final String userId;
   final bool isOnline;
   final bool isHuflit;
+  final int unreadNotifications;
   final VoidCallback onNotifications;
   final VoidCallback onProfile;
   final VoidCallback? onHuflitLogin;
@@ -15,6 +16,7 @@ class JiroTopBar extends StatelessWidget {
     required this.userId,
     required this.isOnline,
     this.isHuflit = false,
+    this.unreadNotifications = 0,
     required this.onNotifications,
     required this.onProfile,
     this.onHuflitLogin,
@@ -60,10 +62,43 @@ class JiroTopBar extends StatelessWidget {
               ),
               const SizedBox(width: 8),
             ],
-            _RoundAction(
-              icon: Icons.notifications_outlined,
-              label: 'Thông báo',
-              onTap: onNotifications,
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                _RoundAction(
+                  icon: Icons.notifications_outlined,
+                  label: 'Thông báo',
+                  onTap: onNotifications,
+                ),
+                if (unreadNotifications > 0)
+                  Positioned(
+                    right: -2,
+                    top: -2,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 5, vertical: 1),
+                      constraints:
+                          const BoxConstraints(minWidth: 16, minHeight: 16),
+                      decoration: BoxDecoration(
+                        color: AppColors.roseAlert,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: Colors.white, width: 1.5),
+                      ),
+                      child: Center(
+                        child: Text(
+                          unreadNotifications > 9
+                              ? '9+'
+                              : '$unreadNotifications',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 9,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
             const SizedBox(width: 10),
             Semantics(

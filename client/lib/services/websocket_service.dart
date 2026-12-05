@@ -3,6 +3,34 @@ import 'dart:convert';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import '../models/telemetry_data.dart';
 
+class IncomingChatMessage {
+  final String fromUserId;
+  final String text;
+  final bool isQuickAction;
+  final DateTime timestamp;
+
+  const IncomingChatMessage({
+    required this.fromUserId,
+    required this.text,
+    required this.isQuickAction,
+    required this.timestamp,
+  });
+}
+
+class IncomingFriendEvent {
+  final String fromUserId;
+  final String displayName;
+  final bool accepted;
+  final DateTime timestamp;
+
+  const IncomingFriendEvent({
+    required this.fromUserId,
+    required this.displayName,
+    required this.accepted,
+    required this.timestamp,
+  });
+}
+
 class WebSocketService {
   WebSocketChannel? _channel;
   bool _isConnected = false;
@@ -18,6 +46,8 @@ class WebSocketService {
     required String sessionToken,
     required Function(bool connected) onConnectionChanged,
     required Function(TelemetryData data) onFriendUpdate,
+    Function(IncomingChatMessage msg)? onChatMessage,
+    Function(IncomingFriendEvent event)? onFriendEvent,
   }) {
     disconnect();
     final generation = ++_connectionGeneration;
@@ -52,24 +82,71 @@ class WebSocketService {
             if (data['type'] == 'authenticated') {
               channel.sink
                   .add(jsonEncode({'type': 'register', 'userId': myId}));
-            }
-            if (data['type'] == 'registered') {
+            } else if (data['type'] == 'registered') {
               _isConnected = true;
               onConnectionChanged(true);
-            }
-            if (data['type'] == 'friend_update') {
+            } else if (data['type'] == 'friend_update') {
               onFriendUpdate(TelemetryData.fromJson(data));
+            } else if (data['type'] == 'chat_message' &&
+                onChatMessage != null) {
+              onChatMessage(IncomingChatMessage(
+                fromUserId: data['fromUserId']?.toString() ?? 'Bạn bè',
+                text: data['text']?.toString() ?? '',
+                isQuickAction: data['isQuickAction'] == true,
+                timestamp: DateTime.fromMillisecondsSinceEpoch(
+                  (data['timestamp'] as num?)?.toInt() ??
+                      DateTime.now().millisecondsSinceEpoch,
+                ),
+              ));
+            } else if ((data['type'] == 'friend_request' ||
+                    data['type'] == 'friend_accepted') &&
+                onFriendEvent != null) {
+              onFriendEvent(IncomingFriendEvent(
+                fromUserId: data['fromUserId']?.toString() ?? '',
+                displayName: data['displayName']?.toString() ??
+                    data['fromUserId']?.toString() ??
+                    '',
+                accepted: data['type'] == 'friend_accepted',
+                timestamp: DateTime.fromMillisecondsSinceEpoch(
+                  (data['timestamp'] as num?)?.toInt() ??
+                      DateTime.now().millisecondsSinceEpoch,
+                ),
+              ));
             }
           } catch (_) {}
         },
-        onError: (_) => _handleDisconnect(generation, serverUrl, myId,
-            sessionToken, onConnectionChanged, onFriendUpdate),
-        onDone: () => _handleDisconnect(generation, serverUrl, myId,
-            sessionToken, onConnectionChanged, onFriendUpdate),
+        onError: (_) => _handleDisconnect(
+          generation,
+          serverUrl,
+          myId,
+          sessionToken,
+          onConnectionChanged,
+          onFriendUpdate,
+          onChatMessage,
+          onFriendEvent,
+        ),
+        onDone: () => _handleDisconnect(
+          generation,
+          serverUrl,
+          myId,
+          sessionToken,
+          onConnectionChanged,
+          onFriendUpdate,
+          onChatMessage,
+          onFriendEvent,
+        ),
       );
     } catch (_) {
-      _handleDisconnect(generation, serverUrl, myId, sessionToken,
-          onConnectionChanged, onFriendUpdate);
+      _handleDisconnect(
+        generation,
+        serverUrl,
+        myId,
+        sessionToken,
+        onConnectionChanged,
+        onFriendUpdate,
+        onChatMessage,
+        onFriendEvent,
+      );
     }
   }
 
@@ -79,6 +156,43 @@ class WebSocketService {
     }
   }
 
+  bool sendChat({
+    required String myId,
+    required String text,
+    String? targetId,
+    bool isQuickAction = false,
+  }) {
+    if (!_isConnected || _channel == null || text.trim().isEmpty) {
+      return false;
+    }
+    _channel!.sink.add(jsonEncode({
+      'type': 'chat',
+      'userId': myId,
+      'text': text.trim(),
+      'isQuickAction': isQuickAction,
+      if (targetId != null && targetId.isNotEmpty) 'targetId': targetId,
+    }));
+    return true;
+  }
+
+  bool sendFriendSignal({
+    required String myId,
+    required String targetId,
+    required String displayName,
+    bool accept = false,
+  }) {
+    if (!_isConnected || _channel == null || targetId.trim().isEmpty) {
+      return false;
+    }
+    _channel!.sink.add(jsonEncode({
+      'type': accept ? 'friend_accept' : 'friend_request',
+      'userId': myId,
+      'targetId': targetId.trim(),
+      'displayName': displayName,
+    }));
+    return true;
+  }
+
   void _handleDisconnect(
     int generation,
     String serverUrl,
@@ -86,6 +200,8 @@ class WebSocketService {
     String sessionToken,
     Function(bool) onConnectionChanged,
     Function(TelemetryData) onFriendUpdate,
+    Function(IncomingChatMessage)? onChatMessage,
+    Function(IncomingFriendEvent)? onFriendEvent,
   ) {
     if (_manualDisconnect || generation != _connectionGeneration) return;
     _isConnected = false;
@@ -99,6 +215,8 @@ class WebSocketService {
         sessionToken: sessionToken,
         onConnectionChanged: onConnectionChanged,
         onFriendUpdate: onFriendUpdate,
+        onChatMessage: onChatMessage,
+        onFriendEvent: onFriendEvent,
       );
     });
   }

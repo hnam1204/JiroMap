@@ -4,6 +4,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../services/contacts_service.dart';
 import '../../services/location_service.dart';
 import '../../services/notification_permission_service.dart';
 import 'map_screen.dart';
@@ -220,10 +221,13 @@ class _PermissionIntroState extends State<_PermissionIntro>
     with SingleTickerProviderStateMixin {
   final LocationService _locationService = LocationService();
   final NotificationPermissionService _notifService = NotificationPermissionService();
+  final ContactsDiscoveryService _contactsService = ContactsDiscoveryService();
 
   LocationPermission _locationPermission = LocationPermission.denied;
   bool _locationServiceEnabled = true;
   NotificationPermissionState _notifPermission = NotificationPermissionState.denied;
+  bool _contactsGranted = false;
+  bool _alwaysLocationGranted = false;
 
   int _currentStep = 0; // 0: Location, 1: Notification, 2: Contacts, 3: Background
   bool _isAutoAsking = false;
@@ -260,11 +264,15 @@ class _PermissionIntroState extends State<_PermissionIntro>
     final locStatus = await _locationService.permissionStatus();
     final svcEnabled = await _locationService.serviceEnabled();
     final notifStatus = await _notifService.status();
+    final contactsGranted = await _contactsService.hasPermission();
+    final alwaysGranted = locStatus == LocationPermission.always;
     if (!mounted) return;
     setState(() {
       _locationPermission = locStatus;
       _locationServiceEnabled = svcEnabled;
       _notifPermission = notifStatus;
+      _contactsGranted = contactsGranted;
+      _alwaysLocationGranted = alwaysGranted;
     });
   }
 
@@ -348,6 +356,18 @@ class _PermissionIntroState extends State<_PermissionIntro>
     }
   }
 
+  Future<void> _handleLocationAction() async {
+    if (_locationPermission == LocationPermission.deniedForever) {
+      await _locationService.openPermissionSettings();
+      await _refreshState();
+    } else if (!_locationServiceEnabled) {
+      await _locationService.openLocationSettings();
+      await _refreshState();
+    } else {
+      await _runSequentialStep(0);
+    }
+  }
+
   Future<void> _onProceed() async {
     final prefs = await SharedPreferences.getInstance();
     await Future.wait([
@@ -368,9 +388,9 @@ class _PermissionIntroState extends State<_PermissionIntro>
             position: _slideAnimation,
             child: LayoutBuilder(
               builder: (context, constraints) => SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
                 child: ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: constraints.maxHeight - 42),
+                  constraints: BoxConstraints(minHeight: constraints.maxHeight - 28),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -389,7 +409,7 @@ class _PermissionIntroState extends State<_PermissionIntro>
                                 ),
                               ],
                             ),
-                            child: const _BrandIcon(size: 36),
+                            child: const _BrandIcon(size: 34),
                           ),
                           const SizedBox(width: 10),
                           const Text(
@@ -427,29 +447,29 @@ class _PermissionIntroState extends State<_PermissionIntro>
                             ),
                         ],
                       ),
-                      const SizedBox(height: 30),
+                      const SizedBox(height: 18),
 
                       // Title & Subtitle
                       const Text(
                         'Jiro Map cần một số quyền',
                         style: TextStyle(
                           color: AppTokens.textPrimary,
-                          fontSize: 27,
+                          fontSize: 25,
                           height: 1.15,
                           fontWeight: FontWeight.w900,
                           letterSpacing: -0.5,
                         ),
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 8),
                       const Text(
                         'Bạn luôn kiểm soát quyền truy cập. Jiro Map chỉ xin quyền khi tính năng thực sự cần.',
                         style: TextStyle(
                           color: AppColors.textMuted,
-                          fontSize: 15,
-                          height: 1.45,
+                          fontSize: 14,
+                          height: 1.4,
                         ),
                       ),
-                      const SizedBox(height: 26),
+                      const SizedBox(height: 16),
 
                       // 1. VỊ TRÍ
                       _AnimatedPermissionCard(
@@ -469,17 +489,9 @@ class _PermissionIntroState extends State<_PermissionIntro>
                                     : 'Cần bật',
                         active: _isLocationGranted,
                         isCurrentStep: _currentStep == 0,
-                        onTap: () async {
-                          if (_locationPermission == LocationPermission.deniedForever) {
-                            await _locationService.openPermissionSettings();
-                          } else if (!_locationServiceEnabled) {
-                            await _locationService.openLocationSettings();
-                          } else {
-                            await _runSequentialStep(0);
-                          }
-                        },
+                        onTap: _handleLocationAction,
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 10),
 
                       // 2. THÔNG BÁO
                       _AnimatedPermissionCard(
@@ -499,49 +511,53 @@ class _PermissionIntroState extends State<_PermissionIntro>
                           await _runSequentialStep(1);
                         },
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 10),
 
                       // 3. DANH BẠ
                       _AnimatedPermissionCard(
                         icon: Icons.contacts_outlined,
                         title: 'Danh bạ',
-                        detail: 'Chỉ hỏi khi bạn chủ động chọn mời bạn bè.',
-                        state: 'Chưa cần',
-                        active: false,
+                        detail: _contactsGranted
+                            ? 'Đã cấp quyền tìm bạn bè qua danh bạ.'
+                            : 'Chỉ hỏi khi bạn chủ động chọn mời bạn bè.',
+                        state: _contactsGranted ? 'Đã bật' : 'Chưa cần',
+                        active: _contactsGranted,
                         isCurrentStep: _currentStep == 2,
                         onTap: () {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
-                              content: Text('Quyền danh bạ sẽ chỉ kích hoạt khi bạn tìm bạn bè.'),
+                              content: Text('Mở tab Bạn bè trên bản đồ để tìm bạn qua danh bạ.'),
                               duration: Duration(seconds: 2),
                             ),
                           );
                         },
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 10),
 
                       // 4. VỊ TRÍ NỀN
                       _AnimatedPermissionCard(
                         icon: Icons.public_rounded,
                         title: 'Vị trí nền',
-                        detail: 'Chỉ dùng khi Jiro Map có tính năng theo dõi nền thực sự.',
-                        state: 'Chưa cần',
-                        active: false,
+                        detail: _alwaysLocationGranted
+                            ? 'Đang bật theo dõi nền khi khóa màn hình.'
+                            : 'Chỉ dùng khi bạn bật Chia sẻ nền trong mục Bạn bè.',
+                        state: _alwaysLocationGranted ? 'Đã bật' : 'Chưa cần',
+                        active: _alwaysLocationGranted,
                         isCurrentStep: _currentStep == 3,
                         onTap: () {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
-                              content: Text('Quyền vị trí nền luôn được bảo mật theo phiên sử dụng.'),
+                              content: Text('Có thể bật Chia sẻ nền bất cứ lúc nào trong mục Bạn bè.'),
                               duration: Duration(seconds: 2),
                             ),
                           );
                         },
                       ),
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 16),
 
                       // Privacy note
                       const _PrivacyNote(),
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 16),
 
                       // Action button
                       AnimatedContainer(
@@ -559,7 +575,7 @@ class _PermissionIntroState extends State<_PermissionIntro>
                           ],
                         ),
                         child: ElevatedButton.icon(
-                          onPressed: _onProceed,
+                          onPressed: _isLocationGranted ? _onProceed : _handleLocationAction,
                           icon: Icon(
                             _isLocationGranted ? Icons.explore_rounded : Icons.my_location_rounded,
                             size: 20,
@@ -571,24 +587,26 @@ class _PermissionIntroState extends State<_PermissionIntro>
                           style: ElevatedButton.styleFrom(
                             backgroundColor: _isLocationGranted ? const Color(0xFF0284C7) : AppColors.primary,
                             foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 16),
+                            padding: const EdgeInsets.symmetric(vertical: 15),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
                             elevation: 0,
                           ),
                         ),
                       ),
-                      const SizedBox(height: 6),
-                      TextButton(
-                        onPressed: _onProceed,
-                        child: const Text(
-                          'Tiếp tục không bật vị trí',
-                          style: TextStyle(
-                            color: AppColors.textMuted,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 14,
+                      if (!_isLocationGranted) ...[
+                        const SizedBox(height: 4),
+                        TextButton(
+                          onPressed: _onProceed,
+                          child: const Text(
+                            'Tiếp tục không bật vị trí',
+                            style: TextStyle(
+                              color: AppColors.textMuted,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14,
+                            ),
                           ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),

@@ -32,4 +32,22 @@ class AppConstants {
     final scheme = uri.scheme == 'wss' ? 'https' : 'http';
     return uri.replace(scheme: scheme, path: '/api/huflit/verify');
   }
+
+  static Uri get locationPingEndpoint {
+    final uri = Uri.parse(defaultServerUrl);
+    final scheme = uri.scheme == 'wss' ? 'https' : 'http';
+    return uri.replace(scheme: scheme, path: '/api/location/ping');
+  }
+
+  static Uri get friendsRegisterPhoneEndpoint {
+    final uri = Uri.parse(defaultServerUrl);
+    final scheme = uri.scheme == 'wss' ? 'https' : 'http';
+    return uri.replace(scheme: scheme, path: '/api/friends/register-phone');
+  }
+
+  static Uri get friendsMatchEndpoint {
+    final uri = Uri.parse(defaultServerUrl);
+    final scheme = uri.scheme == 'wss' ? 'https' : 'http';
+    return uri.replace(scheme: scheme, path: '/api/friends/match');
+  }
 }

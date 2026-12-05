@@ -1,13 +1,17 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:battery_plus/battery_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
+import 'package:permission_handler/permission_handler.dart' as ph;
 import '../core/constants/app_constants.dart';
 import '../core/utils/formatters.dart';
+import '../models/telemetry_data.dart';
 
 class LocationService {
   StreamSubscription<Position>? _subscription;
+  final Battery _battery = Battery();
 
   Future<LocationPermission> permissionStatus() async {
     try {
@@ -40,6 +44,14 @@ class LocationService {
     }
   }
 
+  Future<bool> isAlwaysGranted() async {
+    try {
+      return await permissionStatus() == LocationPermission.always;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<bool> requestPermissionOnce() async {
     try {
       LocationPermission permission = await Geolocator.checkPermission();
@@ -53,6 +65,56 @@ class LocationService {
       // Ask for app permission first. Only then check the device-level GPS
       // switch so a disabled GPS does not suppress the OS permission dialog.
       return await Geolocator.isLocationServiceEnabled();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> requestAlwaysPermission() async {
+    if (kIsWeb) return false;
+    try {
+      final hasWhenInUse = await hasPermission();
+      if (!hasWhenInUse) {
+        final granted = await requestPermissionOnce();
+        if (!granted) return false;
+      }
+      final status = await ph.Permission.locationAlways.request();
+      return status.isGranted;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<int> readBatteryLevel() async {
+    try {
+      final level = await _battery.batteryLevel;
+      if (level >= 0 && level <= 100) return level;
+    } catch (_) {}
+    return 100;
+  }
+
+  Future<bool> sendBackgroundPing({
+    required String token,
+    required TelemetryData data,
+    String? targetId,
+  }) async {
+    try {
+      final response = await http
+          .post(
+            AppConstants.locationPingEndpoint,
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'token': token,
+              'lat': data.lat,
+              'lng': data.lng,
+              'speed': data.speed,
+              'heading': data.heading,
+              'battery': data.battery,
+              if (targetId != null && targetId.isNotEmpty) 'targetId': targetId,
+            }),
+          )
+          .timeout(const Duration(seconds: 6));
+      return response.statusCode == 200;
     } catch (_) {
       return false;
     }
@@ -128,22 +190,66 @@ class LocationService {
     );
   }
 
+  LocationSettings _buildLocationSettings({required bool backgroundEnabled}) {
+    final filter = backgroundEnabled ? 10 : AppConstants.gpsDistanceFilterMeters;
+    if (kIsWeb) {
+      return LocationSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: filter,
+      );
+    }
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      return AndroidSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: filter,
+        intervalDuration: Duration(seconds: backgroundEnabled ? 8 : 3),
+        foregroundNotificationConfig: backgroundEnabled
+            ? const ForegroundNotificationConfig(
+                notificationTitle: 'Jiro Map đang hoạt động nền',
+                notificationText: 'Đang chia sẻ vị trí an toàn với bạn bè.',
+                notificationChannelName: 'Vị trí nền Jiro Map',
+                setOngoing: true,
+              )
+            : null,
+      );
+    }
+    if (defaultTargetPlatform == TargetPlatform.iOS ||
+        defaultTargetPlatform == TargetPlatform.macOS) {
+      return AppleSettings(
+        accuracy: LocationAccuracy.bestForNavigation,
+        activityType: ActivityType.otherNavigation,
+        distanceFilter: filter,
+        pauseLocationUpdatesAutomatically: !backgroundEnabled,
+        showBackgroundLocationIndicator: backgroundEnabled,
+        allowBackgroundLocationUpdates: backgroundEnabled,
+      );
+    }
+    return LocationSettings(
+      accuracy: LocationAccuracy.high,
+      distanceFilter: filter,
+    );
+  }
+
   void startTracking({
     required Function(double speedKmh, Position pos) onUpdate,
+    bool backgroundEnabled = false,
   }) {
     _subscription?.cancel();
 
-    const locationSettings = LocationSettings(
-      accuracy: LocationAccuracy.high,
-      distanceFilter: AppConstants.gpsDistanceFilterMeters,
-    );
+    final locationSettings =
+        _buildLocationSettings(backgroundEnabled: backgroundEnabled);
 
-    _subscription =
-        Geolocator.getPositionStream(locationSettings: locationSettings)
-            .listen((Position position) {
-      final speedKmh = Formatters.toKmh(position.speed);
-      onUpdate(speedKmh, position);
-    });
+    _subscription = Geolocator.getPositionStream(
+      locationSettings: locationSettings,
+    ).listen(
+      (Position position) {
+        final speedKmh = Formatters.toKmh(position.speed);
+        onUpdate(speedKmh, position);
+      },
+      onError: (Object error) {
+        debugPrint('Jiro Map GPS stream error: $error');
+      },
+    );
   }
 
   void stopTracking() {

@@ -1,8 +1,10 @@
 // Jiro Map Cloudflare Edge: Web Admin Dashboard + WebSocket Server + REST API
 const clients = new Map();
 const telemetryStore = new Map(); // Lưu telemetry mới nhất của các user
+const phoneHashIndex = new Map(); // Lưu SHA-256 hash SĐT -> thông tin định danh (không lưu SĐT thô)
 const MAX_MESSAGE_BYTES = 16 * 1024;
 const USER_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+const SHA256_HEX_PATTERN = /^[a-f0-9]{64}$/;
 const isUserId = (value) => typeof value === 'string' && USER_ID_PATTERN.test(value);
 const authorized = (request, env) => {
   const token = env.JIROMAP_ACCESS_TOKEN;
@@ -208,6 +210,122 @@ export default {
       }
     }
 
+    if (request.method === 'POST' && url.pathname === '/api/location/ping') {
+      try {
+        const body = await request.json();
+        const session = await verifySession(body.token, env.JIROMAP_SESSION_SECRET);
+        if (!session) {
+          return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+            status: 401,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+        const lat = Number(body.lat);
+        const lng = Number(body.lng);
+        const speed = Number(body.speed ?? 0);
+        const heading = Number(body.heading ?? 0);
+        const battery = Number(body.battery ?? 100);
+        if (!Number.isFinite(lat) || lat < -90 || lat > 90 ||
+            !Number.isFinite(lng) || lng < -180 || lng > 180 ||
+            !Number.isFinite(speed) || speed < 0 || speed > 500 ||
+            !Number.isFinite(heading) || heading < 0 || heading > 360 ||
+            !Number.isInteger(battery) || battery < 0 || battery > 100) {
+          return new Response(JSON.stringify({ error: 'Invalid telemetry payload' }), {
+            status: 400,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+        const telemetry = {
+          userId: session.sub,
+          lat,
+          lng,
+          speed,
+          heading,
+          battery,
+          timestamp: Date.now(),
+        };
+        telemetryStore.set(telemetry.userId, telemetry);
+        const payload = JSON.stringify({ type: 'friend_update', ...telemetry });
+        if (body.targetId && isUserId(body.targetId) && clients.has(body.targetId)) {
+          try { clients.get(body.targetId).send(payload); } catch (_) {}
+        }
+        return new Response(JSON.stringify({ ok: true }), {
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: err.message }), {
+          status: 400,
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      }
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/friends/register-phone') {
+      try {
+        const body = await request.json();
+        const session = await verifySession(body.token, env.JIROMAP_SESSION_SECRET);
+        const phoneHash = typeof body.phoneHash === 'string' ? body.phoneHash.toLowerCase() : '';
+        if (!session) {
+          return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+            status: 401,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+        if (!SHA256_HEX_PATTERN.test(phoneHash)) {
+          return new Response(JSON.stringify({ error: 'Invalid phone hash' }), {
+            status: 400,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+        phoneHashIndex.set(phoneHash, {
+          userId: session.sub,
+          studentId: session.studentId || null,
+          fullName: session.fullName || null,
+          isHuflit: Boolean(session.isHuflit),
+          updatedAt: Date.now(),
+        });
+        return new Response(JSON.stringify({ ok: true }), {
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: err.message }), {
+          status: 400,
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      }
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/friends/match') {
+      try {
+        const body = await request.json();
+        const session = await verifySession(body.token, env.JIROMAP_SESSION_SECRET);
+        if (!session) {
+          return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+            status: 401,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+        const hashes = Array.isArray(body.hashes) ? body.hashes.slice(0, 500) : [];
+        const matches = [];
+        for (const raw of hashes) {
+          const h = typeof raw === 'string' ? raw.toLowerCase() : '';
+          if (!SHA256_HEX_PATTERN.test(h)) continue;
+          const profile = phoneHashIndex.get(h);
+          if (profile && profile.userId !== session.sub) {
+            matches.push({ ...profile, phoneHash: h });
+          }
+        }
+        return new Response(JSON.stringify({ matches }), {
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: err.message }), {
+          status: 400,
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      }
+    }
+
     // ========================================================
     // 1. WEBSOCKET ROUTE: Dành cho Mobile App
     // ========================================================
@@ -293,6 +411,43 @@ export default {
                   try { ws.send(payload); } catch (_) {}
                 }
               });
+            }
+          }
+
+          if (data.type === 'chat' && currentUserId === data.userId) {
+            const text = typeof data.text === 'string' ? data.text.trim().slice(0, 500) : '';
+            if (!text) return;
+            const payload = JSON.stringify({
+              type: 'chat_message',
+              fromUserId: currentUserId,
+              text,
+              isQuickAction: Boolean(data.isQuickAction),
+              timestamp: Date.now(),
+            });
+            if (data.targetId && isUserId(data.targetId) && clients.has(data.targetId)) {
+              try { clients.get(data.targetId).send(payload); } catch (_) {}
+            } else {
+              clients.forEach((ws, uid) => {
+                if (uid !== currentUserId) {
+                  try { ws.send(payload); } catch (_) {}
+                }
+              });
+            }
+          }
+
+          if ((data.type === 'friend_request' || data.type === 'friend_accept') &&
+              currentUserId === data.userId &&
+              isUserId(data.targetId)) {
+            const targetWs = clients.get(data.targetId);
+            if (targetWs) {
+              try {
+                targetWs.send(JSON.stringify({
+                  type: data.type === 'friend_request' ? 'friend_request' : 'friend_accepted',
+                  fromUserId: currentUserId,
+                  displayName: typeof data.displayName === 'string' ? data.displayName.slice(0, 80) : currentUserId,
+                  timestamp: Date.now(),
+                }));
+              } catch (_) {}
             }
           }
         } catch (_) {}
