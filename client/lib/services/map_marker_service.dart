@@ -32,7 +32,7 @@ class MapMarkerService {
           existing.symbol,
           SymbolOptions(
             geometry: pos,
-            textField: '${data.userId}\n${data.speed.toInt()} km/h',
+            textField: '${data.displayLabel}\n${data.speed.toInt()} km/h',
           ),
         );
         return;
@@ -51,7 +51,7 @@ class MapMarkerService {
 
     final symbol = await controller.addSymbol(SymbolOptions(
       geometry: pos,
-      textField: '${data.userId}\n${data.speed.toInt()} km/h',
+      textField: '${data.displayLabel}\n${data.speed.toInt()} km/h',
       fontNames: const ['Noto Sans Regular'],
       textSize: 11.0,
       textColor: '#0F172A',

@@ -5,12 +5,14 @@ import '../models/telemetry_data.dart';
 
 class IncomingChatMessage {
   final String fromUserId;
+  final String fromName;
   final String text;
   final bool isQuickAction;
   final DateTime timestamp;
 
   const IncomingChatMessage({
     required this.fromUserId,
+    required this.fromName,
     required this.text,
     required this.isQuickAction,
     required this.timestamp,
@@ -43,6 +45,18 @@ class IncomingNudgeEvent {
   });
 }
 
+class IncomingProfileUpdate {
+  final String userId;
+  final String? nickname;
+  final int avatarColor;
+
+  const IncomingProfileUpdate({
+    required this.userId,
+    this.nickname,
+    this.avatarColor = 0,
+  });
+}
+
 class WebSocketService {
   WebSocketChannel? _channel;
   bool _isConnected = false;
@@ -61,6 +75,7 @@ class WebSocketService {
     Function(IncomingChatMessage msg)? onChatMessage,
     Function(IncomingFriendEvent event)? onFriendEvent,
     Function(IncomingNudgeEvent event)? onNudge,
+    Function(IncomingProfileUpdate profile)? onFriendProfile,
   }) {
     disconnect();
     final generation = ++_connectionGeneration;
@@ -102,8 +117,10 @@ class WebSocketService {
               onFriendUpdate(TelemetryData.fromJson(data));
             } else if (data['type'] == 'chat_message' &&
                 onChatMessage != null) {
+              final fromId = data['fromUserId']?.toString() ?? 'Bạn bè';
               onChatMessage(IncomingChatMessage(
-                fromUserId: data['fromUserId']?.toString() ?? 'Bạn bè',
+                fromUserId: fromId,
+                fromName: data['fromName']?.toString() ?? fromId,
                 text: data['text']?.toString() ?? '',
                 isQuickAction: data['isQuickAction'] == true,
                 timestamp: DateTime.fromMillisecondsSinceEpoch(
@@ -136,6 +153,15 @@ class WebSocketService {
                       DateTime.now().millisecondsSinceEpoch,
                 ),
               ));
+            } else if (data['type'] == 'friend_profile' &&
+                onFriendProfile != null) {
+              final rawName = data['nickname']?.toString().trim();
+              onFriendProfile(IncomingProfileUpdate(
+                userId: data['userId']?.toString() ?? '',
+                nickname:
+                    (rawName != null && rawName.isNotEmpty) ? rawName : null,
+                avatarColor: (data['avatarColor'] as num?)?.toInt() ?? 0,
+              ));
             }
           } catch (_) {}
         },
@@ -149,6 +175,7 @@ class WebSocketService {
           onChatMessage,
           onFriendEvent,
           onNudge,
+          onFriendProfile,
         ),
         onDone: () => _handleDisconnect(
           generation,
@@ -160,6 +187,7 @@ class WebSocketService {
           onChatMessage,
           onFriendEvent,
           onNudge,
+          onFriendProfile,
         ),
       );
     } catch (_) {
@@ -173,6 +201,7 @@ class WebSocketService {
         onChatMessage,
         onFriendEvent,
         onNudge,
+        onFriendProfile,
       );
     }
   }
@@ -247,6 +276,7 @@ class WebSocketService {
     Function(IncomingChatMessage)? onChatMessage,
     Function(IncomingFriendEvent)? onFriendEvent,
     Function(IncomingNudgeEvent)? onNudge,
+    Function(IncomingProfileUpdate)? onFriendProfile,
   ) {
     if (_manualDisconnect || generation != _connectionGeneration) return;
     _isConnected = false;
@@ -263,6 +293,7 @@ class WebSocketService {
         onChatMessage: onChatMessage,
         onFriendEvent: onFriendEvent,
         onNudge: onNudge,
+        onFriendProfile: onFriendProfile,
       );
     });
   }

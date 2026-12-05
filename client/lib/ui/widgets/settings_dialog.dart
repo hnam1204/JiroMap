@@ -1,18 +1,26 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../core/constants/app_colors.dart';
 import '../../models/app_update_info.dart';
 import '../../models/connection_config.dart';
+import '../../models/user_profile.dart';
 import '../../services/app_update_service.dart';
 import '../../services/haptic_motion_service.dart';
 import 'tactile_motion.dart';
 
 class SettingsDialog extends StatefulWidget {
   final ConnectionConfig config;
+  final UserProfile profile;
+  final String? inviteCode;
+  final Future<void> Function(UserProfile newProfile)? onSaveProfile;
   final Function(ConnectionConfig newConfig) onSave;
 
   const SettingsDialog({
     super.key,
     required this.config,
+    this.profile = const UserProfile(),
+    this.inviteCode,
+    this.onSaveProfile,
     required this.onSave,
   });
 
@@ -22,14 +30,21 @@ class SettingsDialog extends StatefulWidget {
 
 class _SettingsDialogState extends State<SettingsDialog> {
   final _updateService = AppUpdateService();
+  late final TextEditingController _nicknameController;
   late final TextEditingController _myIdController;
   late final TextEditingController _friendIdController;
   late final TextEditingController _serverController;
+  late int _selectedColor;
+  bool _savingProfile = false;
+  bool _profileSavedFeedback = false;
   late Future<AppUpdateSnapshot> _updateFuture;
 
   @override
   void initState() {
     super.initState();
+    _selectedColor = widget.profile.avatarColor;
+    _nicknameController =
+        TextEditingController(text: widget.profile.nickname ?? '');
     _myIdController = TextEditingController(text: widget.config.myId);
     _friendIdController = TextEditingController(text: widget.config.friendId);
     _serverController = TextEditingController(text: widget.config.serverUrl);
@@ -38,14 +53,56 @@ class _SettingsDialogState extends State<SettingsDialog> {
 
   @override
   void dispose() {
+    _nicknameController.dispose();
     _myIdController.dispose();
     _friendIdController.dispose();
     _serverController.dispose();
     super.dispose();
   }
 
+  Future<void> _savePersonalProfile() async {
+    if (_savingProfile) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _savingProfile = true;
+      _profileSavedFeedback = false;
+    });
+    final nextProfile = UserProfile(
+      nickname: _nicknameController.text.trim().isEmpty
+          ? null
+          : _nicknameController.text.trim(),
+      avatarColor: _selectedColor,
+    );
+    if (widget.onSaveProfile != null) {
+      await widget.onSaveProfile!(nextProfile);
+    }
+    await HapticMotionService.instance.vibrateSuccess();
+    if (!mounted) return;
+    setState(() {
+      _savingProfile = false;
+      _profileSavedFeedback = true;
+    });
+  }
+
+  Future<void> _copyInviteCode() async {
+    final code = widget.inviteCode;
+    if (code == null || code.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: code));
+    await HapticMotionService.instance.selection();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Đã sao chép mã kết bạn: $code'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final liveInitials = UserProfile.initialsFrom(_nicknameController.text);
+    final gradColors = AvatarPalette.colorsFor(_selectedColor);
+
     return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
@@ -65,7 +122,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                 children: [
                   const Expanded(
                     child: Text(
-                      'Cài đặt Jiro Map',
+                      'Hồ sơ & Cài đặt',
                       style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w800,
@@ -82,52 +139,216 @@ class _SettingsDialogState extends State<SettingsDialog> {
               ),
               const SizedBox(height: 8),
 
-              // 1. Device Identity summary
+              // 1. Khối 1 — Hồ sơ Cá nhân nhẹ (Không cần đăng nhập)
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(20),
                   border: Border.all(color: const Color(0xFFE2E8F0)),
                 ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const CircleAvatar(
-                      radius: 20,
-                      backgroundColor: AppColors.primary,
-                      child: Icon(
-                        Icons.person_rounded,
-                        color: Colors.white,
-                        size: 20,
-                      ),
+                    Row(
+                      children: [
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 220),
+                          width: 54,
+                          height: 54,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: LinearGradient(
+                              colors: gradColors,
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: gradColors.first.withValues(alpha: 0.35),
+                                blurRadius: 12,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: Center(
+                            child: liveInitials != null
+                                ? Text(
+                                    liveInitials,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  )
+                                : const Icon(
+                                    Icons.person_rounded,
+                                    color: Colors.white,
+                                    size: 26,
+                                  ),
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Màu Avatar của bạn',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textMuted,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: List.generate(
+                                  AvatarPalette.gradients.length,
+                                  (idx) {
+                                    final colors =
+                                        AvatarPalette.colorsFor(idx);
+                                    final selected = idx == _selectedColor;
+                                    return Padding(
+                                      padding: const EdgeInsets.only(right: 8),
+                                      child: GestureDetector(
+                                        onTap: () {
+                                          HapticMotionService.instance
+                                              .selection();
+                                          setState(() {
+                                            _selectedColor = idx;
+                                            _profileSavedFeedback = false;
+                                          });
+                                        },
+                                        child: AnimatedContainer(
+                                          duration:
+                                              const Duration(milliseconds: 180),
+                                          width: 26,
+                                          height: 26,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            gradient:
+                                                LinearGradient(colors: colors),
+                                            border: Border.all(
+                                              color: selected
+                                                  ? AppColors.primary
+                                                  : Colors.white,
+                                              width: selected ? 2.5 : 1.5,
+                                            ),
+                                          ),
+                                          child: selected
+                                              ? const Icon(Icons.check_rounded,
+                                                  size: 14, color: Colors.white)
+                                              : null,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Định danh thiết bị',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.textDark,
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _nicknameController,
+                            maxLength: 24,
+                            onChanged: (_) => setState(
+                                () => _profileSavedFeedback = false),
+                            onSubmitted: (_) => _savePersonalProfile(),
+                            decoration: InputDecoration(
+                              counterText: '',
+                              labelText: 'Tên hiển thị với bạn bè',
+                              hintText: 'VD: Hải Nam',
+                              hintStyle: const TextStyle(fontSize: 12.5),
+                              filled: true,
+                              fillColor: Colors.white,
+                              contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 11),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                borderSide: const BorderSide(
+                                    color: Color(0xFFE2E8F0)),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                borderSide: const BorderSide(
+                                    color: Color(0xFFE2E8F0)),
+                              ),
                             ),
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            widget.config.myId,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.textMuted,
+                        ),
+                        const SizedBox(width: 8),
+                        ElevatedButton(
+                          onPressed:
+                              _savingProfile ? null : _savePersonalProfile,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _profileSavedFeedback
+                                ? AppColors.emeraldPulse
+                                : AppColors.accentBlue,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 13),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
                             ),
                           ),
-                        ],
-                      ),
+                          child: _savingProfile
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2, color: Colors.white),
+                                )
+                              : Text(
+                                  _profileSavedFeedback ? 'Đã lưu' : 'Lưu',
+                                  style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800),
+                                ),
+                        ),
+                      ],
                     ),
+                    if (widget.inviteCode != null &&
+                        widget.inviteCode!.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      InkWell(
+                        onTap: _copyInviteCode,
+                        borderRadius: BorderRadius.circular(12),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: AppColors.accentBlue.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.qr_code_2_rounded,
+                                  size: 16, color: AppColors.accentBlue),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Mã kết bạn: ${widget.inviteCode}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.accentBlue,
+                                ),
+                              ),
+                              const Spacer(),
+                              const Icon(Icons.copy_rounded,
+                                  size: 14, color: AppColors.accentBlue),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -195,7 +416,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                   child: ExpansionTile(
                     tilePadding: const EdgeInsets.symmetric(horizontal: 12),
                     childrenPadding:
-                        const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                        const EdgeInsets.fromLTRB(12, 10, 12, 12),
                     leading: const Icon(Icons.tune_rounded,
                         size: 18, color: AppColors.textMuted),
                     title: const Text(
@@ -210,13 +431,13 @@ class _SettingsDialogState extends State<SettingsDialog> {
                       TextField(
                         controller: _myIdController,
                         decoration:
-                            _inputDeco('Mã định danh của bạn (My ID)'),
+                            _inputDeco('Mã định danh thiết bị (My ID)'),
                       ),
                       const SizedBox(height: 10),
                       TextField(
                         controller: _friendIdController,
                         decoration:
-                            _inputDeco('Mã định danh bạn bè (Friend ID)'),
+                            _inputDeco('Mã định danh bạn bè mặc định'),
                       ),
                       const SizedBox(height: 10),
                       TextField(

@@ -3,6 +3,7 @@ import '../../core/constants/app_colors.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/telemetry_data.dart';
+import '../../models/user_profile.dart';
 import 'tactile_motion.dart';
 
 class FriendStatusCard extends StatelessWidget {
@@ -22,9 +23,8 @@ class FriendStatusCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isMoving = data.speed >= 10.0;
-    final initials = data.userId.length >= 2
-        ? data.userId.substring(0, 2).toUpperCase()
-        : 'FR';
+    final initials = UserProfile.initialsFrom(data.nickname);
+    final gradColors = AvatarPalette.colorsFor(data.avatarColor);
 
     return GlassSurface(
       borderRadius: const BorderRadius.all(Radius.circular(22)),
@@ -50,16 +50,26 @@ class FriendStatusCard extends StatelessWidget {
                       height: 30,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: isMoving ? AppColors.accentBlue : AppColors.primary,
+                        gradient: LinearGradient(
+                          colors: gradColors,
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
                       ),
                       child: Center(
-                        child: Text(
-                          initials,
-                          style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 11),
-                        ),
+                        child: initials != null
+                            ? Text(
+                                initials,
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 11),
+                              )
+                            : const Icon(
+                                Icons.person_rounded,
+                                color: Colors.white,
+                                size: 16,
+                              ),
                       ),
                     ),
                   ),
@@ -74,7 +84,7 @@ class FriendStatusCard extends StatelessWidget {
                           children: [
                             Flexible(
                               child: Text(
-                                data.userId,
+                                data.displayLabel,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(

@@ -13,12 +13,14 @@ import '../../models/app_notification_item.dart';
 import '../../models/app_update_info.dart';
 import '../../models/connection_config.dart';
 import '../../models/telemetry_data.dart';
+import '../../models/user_profile.dart';
 import '../../services/app_update_service.dart';
 import '../../services/friend_invite_service.dart';
 import '../../services/haptic_motion_service.dart';
 import '../../services/local_notification_service.dart';
 import '../../services/location_service.dart';
 import '../../services/map_marker_service.dart';
+import '../../services/profile_service.dart';
 import '../../services/session_service.dart';
 import '../../services/websocket_service.dart';
 import '../widgets/jiro_bottom_actions.dart';
@@ -45,6 +47,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   final LocationService _locationService = LocationService();
   final WebSocketService _socketService = WebSocketService();
   final MapMarkerService _markerService = MapMarkerService();
+  final ProfileService _profileService = ProfileService();
   final SessionService _sessionService = SessionService();
   final FriendInviteService _inviteService = FriendInviteService();
   final AppUpdateService _updateService = AppUpdateService();
@@ -68,6 +71,9 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   bool _mapBumpActive = false;
 
   Position? _myCurrentPosition;
+  UserProfile _myProfile = const UserProfile();
+  String? _myInviteCode;
+  final Map<String, UserProfile> _friendProfiles = {};
   final Map<String, TelemetryData> _friendsTelemetry = {};
   final Map<String, Timer> _friendExpiryTimers = {};
   List<String> _mutualFriendIds = const [];
@@ -91,12 +97,28 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     unawaited(LocalNotificationService.instance.initialize());
+    unawaited(_loadCachedProfile());
     _listenForInviteLinks();
     // The map must remain interactive while an anonymous session is issued.
     unawaited(_bootstrapSession());
     unawaited(_checkForUpdates());
     unawaited(_refreshBatteryLevel());
     _bootstrapLocationAndApp();
+  }
+
+  Future<void> _loadCachedProfile() async {
+    final cached = await _profileService.loadCached();
+    if (!mounted) return;
+    setState(() => _myProfile = cached);
+  }
+
+  Future<void> _saveMyProfile(UserProfile nextProfile) async {
+    setState(() => _myProfile = nextProfile);
+    await _profileService.saveLocal(nextProfile);
+    final token = _sessionToken;
+    if (token != null) {
+      await _profileService.syncRemote(token: token, profile: nextProfile);
+    }
   }
 
   @override
@@ -189,6 +211,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       setState(() {
         _mutualFriendIds = res.friendIds;
         _config.friendId = res.friendId!;
+        _friendProfiles[res.friendId!] = UserProfile(
+          nickname: res.friendNickname,
+          avatarColor: res.friendAvatarColor,
+        );
         if (res.friendTelemetry != null) {
           _friendsTelemetry[res.friendId!] = res.friendTelemetry!;
         }
@@ -198,9 +224,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
             _mapController!, res.friendTelemetry!));
       }
       _shockwaveController.pulse(color: AppColors.emeraldPulse);
+      final label = res.friendNickname ?? res.friendId!;
       ToastService.show(
         context,
-        message: 'Đã kết bạn 2 chiều với ${res.friendId}!',
+        message: 'Đã kết bạn 2 chiều với $label!',
         icon: Icons.how_to_reg_rounded,
       );
     }
@@ -211,9 +238,17 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     final token = _sessionToken;
     if (token == null) return;
     try {
-      final list = await _inviteService.fetchFriendsList(token: token);
+      final results = await Future.wait([
+        _inviteService.fetchFriendsList(token: token),
+        _inviteService.fetchMyInvite(token: token),
+      ]);
+      final list = results[0] as List<FriendPeerSummary>;
+      final bundle = results[1] as FriendInviteBundle?;
       if (!mounted) return;
       setState(() {
+        if (bundle != null && bundle.code.isNotEmpty) {
+          _myInviteCode = bundle.code;
+        }
         _mutualFriendIds = list.map((e) => e.userId).toList();
         if ((_config.friendId == AppConstants.defaultFriendId ||
                 _config.friendId.isEmpty) &&
@@ -221,6 +256,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           _config.friendId = _mutualFriendIds.first;
         }
         for (final peer in list) {
+          _friendProfiles[peer.userId] = UserProfile(
+            nickname: peer.nickname,
+            avatarColor: peer.avatarColor,
+          );
           if (peer.telemetry != null) {
             _friendsTelemetry[peer.userId] = peer.telemetry!;
           }
@@ -265,6 +304,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       });
       _connectSocket();
       unawaited(_syncMutualFriends());
+      if (_myProfile.cleanNickname != null || _myProfile.avatarColor != 0) {
+        unawaited(_profileService.syncRemote(
+            token: credential.token, profile: _myProfile));
+      }
       final pending = _pendingInviteCode;
       if (pending != null) {
         _pendingInviteCode = null;
@@ -420,9 +463,12 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       },
       onChatMessage: (msg) {
         if (!mounted) return;
+        final senderLabel =
+            _friendProfiles[msg.fromUserId]?.displayNameOr(msg.fromName) ??
+                msg.fromName;
         unawaited(LocalNotificationService.instance.pushEvent(
           type: AppNotificationType.chat,
-          title: 'Tin nhắn từ ${msg.fromUserId}',
+          title: 'Tin nhắn từ $senderLabel',
           body: msg.text,
           senderId: msg.fromUserId,
           showSystemBanner: _isInBackground,
@@ -431,7 +477,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           unawaited(HapticMotionService.instance.tapMedium());
           ToastService.show(
             context,
-            message: '${msg.fromUserId}: ${msg.text}',
+            message: '$senderLabel: ${msg.text}',
             icon: Icons.chat_bubble_rounded,
           );
         }
@@ -482,6 +528,27 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           );
         }
       },
+      onFriendProfile: (update) {
+        if (!mounted || update.userId.isEmpty) return;
+        setState(() {
+          _friendProfiles[update.userId] = UserProfile(
+            nickname: update.nickname,
+            avatarColor: update.avatarColor,
+          );
+          final prev = _friendsTelemetry[update.userId];
+          if (prev != null) {
+            _friendsTelemetry[update.userId] = prev.copyWithProfile(
+              nickname: update.nickname,
+              avatarColor: update.avatarColor,
+            );
+          }
+        });
+        final updatedTelemetry = _friendsTelemetry[update.userId];
+        if (_mapController != null && updatedTelemetry != null) {
+          unawaited(
+              _markerService.updateFriendMarker(_mapController!, updatedTelemetry));
+        }
+      },
     );
   }
 
@@ -525,11 +592,14 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   }
 
   void _sendNudge(String targetId) {
+    final myDisplay = _myProfile.displayNameOr(_config.myId);
     final sent = _socketService.sendNudge(
       myId: _config.myId,
       targetId: targetId,
-      displayName: _config.myId,
+      displayName: myDisplay,
     );
+    final targetDisplay = _friendProfiles[targetId]?.displayNameOr(targetId) ??
+        targetId;
     if (sent) {
       _shockwaveController.pulse(color: AppColors.accentBlue);
       unawaited(HapticMotionService.instance.tapMedium());
@@ -540,7 +610,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     ToastService.show(
       context,
       message: sent
-          ? 'Đã gửi rung huých tới $targetId!'
+          ? 'Đã gửi rung huých tới $targetDisplay!'
           : 'Chưa kết nối server để gửi huých.',
       icon: Icons.vibration_rounded,
     );
@@ -629,6 +699,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         sessionToken: _sessionToken,
         mutualFriendIds: _mutualFriendIds,
         friendsTelemetry: Map<String, TelemetryData>.from(_friendsTelemetry),
+        friendProfiles: Map<String, UserProfile>.from(_friendProfiles),
         onSelectFriendId: (friendId) {
           setState(() => _config.friendId = friendId);
           final target = _friendsTelemetry[friendId];
@@ -686,6 +757,9 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       context: context,
       builder: (_) => SettingsDialog(
         config: _config,
+        profile: _myProfile,
+        inviteCode: _myInviteCode,
+        onSaveProfile: _saveMyProfile,
         onSave: (newCfg) {
           final serverChanged = newCfg.serverUrl != _config.serverUrl;
           setState(() {
@@ -857,6 +931,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                       final unread = items.where((item) => !item.isRead).length;
                       return JiroTopBar(
                         userId: _config.myId,
+                        profile: _myProfile,
                         isOnline: _isConnected,
                         darkMode: darkHud,
                         statusChipText: statusChipText,

@@ -5,6 +5,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../models/telemetry_data.dart';
+import '../../models/user_profile.dart';
 import '../../services/contacts_service.dart';
 import '../../services/friend_invite_service.dart';
 import '../../services/haptic_motion_service.dart';
@@ -17,6 +18,7 @@ class FriendsSheet extends StatefulWidget {
   final String? sessionToken;
   final List<String> mutualFriendIds;
   final Map<String, TelemetryData> friendsTelemetry;
+  final Map<String, UserProfile> friendProfiles;
   final ValueChanged<String> onSelectFriendId;
   final ValueChanged<String>? onNudgeFriend;
   final Future<AcceptInviteResult> Function(String rawCodeOrUrl)
@@ -30,6 +32,7 @@ class FriendsSheet extends StatefulWidget {
     required this.sessionToken,
     this.mutualFriendIds = const [],
     this.friendsTelemetry = const {},
+    this.friendProfiles = const {},
     required this.onSelectFriendId,
     this.onNudgeFriend,
     required this.onAcceptInviteCode,
@@ -542,6 +545,15 @@ class _FriendsSheetState extends State<FriendsSheet> {
               else
                 ..._friendIds.map((fid) {
                   final data = widget.friendsTelemetry[fid];
+                  final profile = widget.friendProfiles[fid];
+                  final label = data?.displayLabel ??
+                      profile?.displayNameOr(fid) ??
+                      fid;
+                  final colorIndex =
+                      data?.avatarColor ?? profile?.avatarColor ?? 0;
+                  final initials =
+                      UserProfile.initialsFrom(data?.nickname ?? profile?.nickname);
+                  final grad = AvatarPalette.colorsFor(colorIndex);
                   final isSelected = fid == widget.currentFriendId;
                   return Container(
                     margin: const EdgeInsets.only(bottom: 6),
@@ -562,16 +574,34 @@ class _FriendsSheetState extends State<FriendsSheet> {
                         widget.onSelectFriendId(fid);
                         Navigator.pop(context);
                       },
-                      leading: CircleAvatar(
-                        radius: 16,
-                        backgroundColor: data != null
-                            ? AppColors.emeraldPulse
-                            : AppColors.offline,
-                        child: const Icon(Icons.person_rounded,
-                            size: 16, color: Colors.white),
+                      leading: Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: LinearGradient(colors: grad),
+                          border: Border.all(
+                            color: data != null
+                                ? AppColors.emeraldPulse
+                                : Colors.transparent,
+                            width: 1.8,
+                          ),
+                        ),
+                        child: Center(
+                          child: initials != null
+                              ? Text(
+                                  initials,
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800),
+                                )
+                              : const Icon(Icons.person_rounded,
+                                  size: 16, color: Colors.white),
+                        ),
                       ),
                       title: Text(
-                        fid,
+                        label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(

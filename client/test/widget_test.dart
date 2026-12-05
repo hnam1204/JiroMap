@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:client/models/telemetry_data.dart';
+import 'package:client/models/user_profile.dart';
 import 'package:client/ui/widgets/connection_badge.dart';
 import 'package:client/ui/widgets/friend_status_card.dart';
 import 'package:client/ui/widgets/jiro_bottom_actions.dart';
@@ -82,6 +83,21 @@ void main() {
       expect(find.byIcon(Icons.school_rounded), findsNothing);
       expect(find.text('KHÁCH'), findsNothing);
       expect(find.text('U_'), findsNothing);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: JiroTopBar(
+              userId: 'u_abc123',
+              profile: const UserProfile(nickname: 'Hải Nam', avatarColor: 2),
+              isOnline: true,
+              onNotifications: () {},
+              onProfile: () {},
+            ),
+          ),
+        ),
+      );
+      expect(find.text('HN'), findsOneWidget);
     });
 
     testWidgets('JiroBottomActions và Tool Rail + La bàn hoạt động đúng',

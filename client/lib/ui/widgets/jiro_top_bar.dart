@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../models/user_profile.dart';
 import 'tactile_motion.dart';
 
 class JiroTopBar extends StatelessWidget {
   final String userId;
+  final UserProfile profile;
   final bool isOnline;
   final bool darkMode;
   final int unreadNotifications;
@@ -17,6 +19,7 @@ class JiroTopBar extends StatelessWidget {
   const JiroTopBar({
     super.key,
     required this.userId,
+    this.profile = const UserProfile(),
     required this.isOnline,
     this.darkMode = false,
     this.unreadNotifications = 0,
@@ -29,6 +32,9 @@ class JiroTopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final initials = UserProfile.initialsFrom(profile.nickname);
+    final gradColors = AvatarPalette.colorsFor(profile.avatarColor);
+
     return SafeArea(
       bottom: false,
       child: Padding(
@@ -96,32 +102,38 @@ class JiroTopBar extends StatelessWidget {
                           height: 48,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            gradient: const LinearGradient(
-                              colors: [
-                                Color(0xFF0EA5E9),
-                                Color(0xFF1D4ED8),
-                              ],
+                            gradient: LinearGradient(
+                              colors: gradColors,
                               begin: Alignment.topLeft,
                               end: Alignment.bottomRight,
                             ),
                             border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.8),
+                              color: Colors.white.withValues(alpha: 0.85),
                               width: 1.6,
                             ),
-                            boxShadow: const [
+                            boxShadow: [
                               BoxShadow(
-                                color: Color(0x330256D8),
+                                color: gradColors.first.withValues(alpha: 0.32),
                                 blurRadius: 14,
-                                offset: Offset(0, 6),
+                                offset: const Offset(0, 6),
                               ),
                             ],
                           ),
-                          child: const Center(
-                            child: Icon(
-                              Icons.person_rounded,
-                              color: Colors.white,
-                              size: 24,
-                            ),
+                          child: Center(
+                            child: initials != null
+                                ? Text(
+                                    initials,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  )
+                                : const Icon(
+                                    Icons.person_rounded,
+                                    color: Colors.white,
+                                    size: 24,
+                                  ),
                           ),
                         ),
                         Positioned(

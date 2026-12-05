@@ -68,4 +68,10 @@ class AppConstants {
     final scheme = uri.scheme == 'wss' ? 'https' : 'http';
     return uri.replace(scheme: scheme, path: '/api/friends/remove');
   }
+
+  static Uri get profileUpdateEndpoint {
+    final uri = Uri.parse(defaultServerUrl);
+    final scheme = uri.scheme == 'wss' ? 'https' : 'http';
+    return uri.replace(scheme: scheme, path: '/api/profile/update');
+  }
 }

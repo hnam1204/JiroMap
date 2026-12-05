@@ -31,19 +31,31 @@ class FriendInviteBundle {
 
 class FriendPeerSummary {
   final String userId;
+  final String? nickname;
+  final int avatarColor;
   final bool online;
   final TelemetryData? telemetry;
 
   const FriendPeerSummary({
     required this.userId,
+    this.nickname,
+    this.avatarColor = 0,
     required this.online,
     this.telemetry,
   });
 
+  String get displayLabel {
+    final clean = nickname?.trim() ?? '';
+    return clean.isNotEmpty ? clean : userId;
+  }
+
   factory FriendPeerSummary.fromJson(Map<String, dynamic> json) {
     final rawTelemetry = json['telemetry'];
+    final rawName = json['nickname']?.toString().trim();
     return FriendPeerSummary(
       userId: json['userId']?.toString() ?? '',
+      nickname: (rawName != null && rawName.isNotEmpty) ? rawName : null,
+      avatarColor: (json['avatarColor'] as num?)?.toInt() ?? 0,
       online: json['online'] == true,
       telemetry: rawTelemetry is Map<String, dynamic>
           ? TelemetryData.fromJson(rawTelemetry)
@@ -55,6 +67,8 @@ class FriendPeerSummary {
 class AcceptInviteResult {
   final bool ok;
   final String? friendId;
+  final String? friendNickname;
+  final int friendAvatarColor;
   final List<String> friendIds;
   final TelemetryData? friendTelemetry;
   final String? error;
@@ -62,6 +76,8 @@ class AcceptInviteResult {
   const AcceptInviteResult({
     required this.ok,
     this.friendId,
+    this.friendNickname,
+    this.friendAvatarColor = 0,
     this.friendIds = const [],
     this.friendTelemetry,
     this.error,
@@ -134,9 +150,13 @@ class FriendInviteService {
       }
 
       final rawTelemetry = data['friendTelemetry'];
+      final rawName = data['friendNickname']?.toString().trim();
       return AcceptInviteResult(
         ok: true,
         friendId: data['friendId']?.toString(),
+        friendNickname:
+            (rawName != null && rawName.isNotEmpty) ? rawName : null,
+        friendAvatarColor: (data['friendAvatarColor'] as num?)?.toInt() ?? 0,
         friendIds: (data['friends'] as List<dynamic>? ?? const [])
             .map((e) => e.toString())
             .where((id) => id.isNotEmpty)

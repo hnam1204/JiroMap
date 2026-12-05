@@ -5,6 +5,7 @@ const phoneHashIndex = new Map(); // Lưu SHA-256 hash SĐT -> userId (không l�
 const inviteMemStore = new Map();
 const userInviteMemStore = new Map();
 const friendsMemStore = new Map();
+const profileMemStore = new Map();
 const INVITE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const MAX_MESSAGE_BYTES = 16 * 1024;
 const USER_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
@@ -109,6 +110,48 @@ async function lookupInviteOwner(env, code) {
     return kv.userId;
   }
   return null;
+}
+
+function sanitizeNickname(raw) {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.trim().replace(/\s+/g, ' ').slice(0, 24);
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+function sanitizeAvatarColor(raw) {
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 && n <= 4 ? n : 0;
+}
+
+async function readProfile(env, userId) {
+  const cached = profileMemStore.get(userId);
+  if (cached) return cached;
+  const stored = await kvGetJson(env, `profile:${userId}`);
+  const normalized = {
+    nickname: sanitizeNickname(stored?.nickname),
+    avatarColor: sanitizeAvatarColor(stored?.avatarColor),
+  };
+  profileMemStore.set(userId, normalized);
+  return normalized;
+}
+
+async function saveProfile(env, userId, { nickname, avatarColor }) {
+  const next = {
+    nickname: sanitizeNickname(nickname),
+    avatarColor: sanitizeAvatarColor(avatarColor),
+    updatedAt: Date.now(),
+  };
+  profileMemStore.set(userId, next);
+  await kvPutJson(env, `profile:${userId}`, next);
+  const existingTelemetry = telemetryStore.get(userId);
+  if (existingTelemetry) {
+    telemetryStore.set(userId, {
+      ...existingTelemetry,
+      nickname: next.nickname,
+      avatarColor: next.avatarColor,
+    });
+  }
+  return next;
 }
 
 function renderInviteLandingHtml(code, valid) {
@@ -224,6 +267,49 @@ export default {
       return new Response(JSON.stringify(session), { headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' } });
     }
 
+    if (request.method === 'POST' && url.pathname === '/api/profile/update') {
+      try {
+        const body = await request.json();
+        const session = await verifySession(body.token, env.JIROMAP_SESSION_SECRET);
+        if (!session) {
+          return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+            status: 401,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+        const profile = await saveProfile(env, session.sub, {
+          nickname: body.nickname,
+          avatarColor: body.avatarColor,
+        });
+        const friendIds = await readFriends(env, session.sub);
+        const frame = JSON.stringify({
+          type: 'friend_profile',
+          userId: session.sub,
+          nickname: profile.nickname,
+          avatarColor: profile.avatarColor,
+        });
+        for (const fid of friendIds) {
+          const peerWs = clients.get(fid);
+          if (peerWs) {
+            try { peerWs.send(frame); } catch (_) {}
+          }
+        }
+        return new Response(JSON.stringify({
+          ok: true,
+          userId: session.sub,
+          nickname: profile.nickname,
+          avatarColor: profile.avatarColor,
+        }), {
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: err.message }), {
+          status: 400,
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      }
+    }
+
     if (request.method === 'POST' && url.pathname === '/api/location/ping') {
       try {
         const body = await request.json();
@@ -249,8 +335,11 @@ export default {
             headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
           });
         }
+        const profile = await readProfile(env, session.sub);
         const telemetry = {
           userId: session.sub,
+          nickname: profile.nickname,
+          avatarColor: profile.avatarColor,
           lat,
           lng,
           speed,
@@ -344,6 +433,10 @@ export default {
         }
 
         const { friendsA } = await linkMutualFriends(env, session.sub, ownerUserId);
+        const [callerProfile, ownerProfile] = await Promise.all([
+          readProfile(env, session.sub),
+          readProfile(env, ownerUserId),
+        ]);
 
         const ownerWs = clients.get(ownerUserId);
         if (ownerWs) {
@@ -351,7 +444,7 @@ export default {
             ownerWs.send(JSON.stringify({
               type: 'friend_accepted',
               fromUserId: session.sub,
-              displayName: session.sub,
+              displayName: callerProfile.nickname || session.sub,
               timestamp: Date.now(),
             }));
             const callerTelemetry = telemetryStore.get(session.sub);
@@ -372,6 +465,8 @@ export default {
         return new Response(JSON.stringify({
           ok: true,
           friendId: ownerUserId,
+          friendNickname: ownerProfile.nickname,
+          friendAvatarColor: ownerProfile.avatarColor,
           friends: friendsA,
           friendTelemetry: ownerTelemetry || null,
         }), {
@@ -396,10 +491,15 @@ export default {
           });
         }
         const friendIds = await readFriends(env, session.sub);
-        const items = friendIds.map((id) => ({
-          userId: id,
-          online: clients.has(id),
-          telemetry: telemetryStore.get(id) || null,
+        const items = await Promise.all(friendIds.map(async (id) => {
+          const p = await readProfile(env, id);
+          return {
+            userId: id,
+            nickname: p.nickname,
+            avatarColor: p.avatarColor,
+            online: clients.has(id),
+            telemetry: telemetryStore.get(id) || null,
+          };
         }));
         return new Response(JSON.stringify({ friends: items }), {
           headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
@@ -585,8 +685,11 @@ export default {
                 !Number.isFinite(speed) || speed < 0 || speed > 500 ||
                 !Number.isFinite(heading) || heading < 0 || heading > 360 ||
                 !Number.isInteger(battery) || battery < 0 || battery > 100) return;
+            const senderProfile = await readProfile(env, currentUserId);
             const telemetry = {
               userId: currentUserId,
+              nickname: senderProfile.nickname,
+              avatarColor: senderProfile.avatarColor,
               lat, lng, speed, heading, battery,
               timestamp: Date.now(),
             };
@@ -614,9 +717,11 @@ export default {
           if (data.type === 'chat' && currentUserId === data.userId) {
             const text = typeof data.text === 'string' ? data.text.trim().slice(0, 500) : '';
             if (!text) return;
+            const senderProfile = await readProfile(env, currentUserId);
             const payload = JSON.stringify({
               type: 'chat_message',
               fromUserId: currentUserId,
+              fromName: senderProfile.nickname || currentUserId,
               text,
               isQuickAction: Boolean(data.isQuickAction),
               timestamp: Date.now(),
@@ -653,11 +758,12 @@ export default {
               isUserId(data.targetId)) {
             const targetWs = clients.get(data.targetId);
             if (targetWs) {
+              const senderProfile = await readProfile(env, currentUserId);
               try {
                 targetWs.send(JSON.stringify({
                   type: 'nudge',
                   fromUserId: currentUserId,
-                  displayName: typeof data.displayName === 'string' ? data.displayName.slice(0, 80) : currentUserId,
+                  displayName: senderProfile.nickname || (typeof data.displayName === 'string' ? data.displayName.slice(0, 80) : currentUserId),
                   intensity: 'heavy',
                   timestamp: Date.now(),
                 }));
