@@ -89,14 +89,25 @@ async function verifyHuflitPortal(username, password) {
   const setCookie = response.headers.get('set-cookie') || '';
   const location = response.headers.get('location') || '';
   const text = await response.text();
+  const hasLoginForm = text.includes('txtTaiKhoan') || text.includes('txtMatKhau');
 
   if (text.includes('kh&#244;ng ch&#237;nh x&#225;c') || text.includes('không chính xác')) {
     return { success: false, error: 'Tên đăng nhập hoặc mật khẩu không chính xác' };
   }
 
-  // Nếu có redirect sang Home hoặc trang quản lý hoặc không bị báo lỗi
-  if (response.status === 302 || response.status === 200) {
-    // Trích xuất họ tên sinh viên nếu có trong text
+  // Đăng nhập thành công: Portal redirect 302 ra khỏi /Login hoặc trả trang đã đăng nhập không còn form login
+  const redirectedAway =
+    response.status === 302 && !location.toLowerCase().includes('/login');
+  const loggedInBody =
+    response.status === 200 &&
+    !hasLoginForm &&
+    (text.includes('lblHoTen') ||
+      text.includes('class="username"') ||
+      text.includes("class='username'") ||
+      text.includes('Đăng xuất') ||
+      text.includes('Logout'));
+
+  if (redirectedAway || loggedInBody) {
     let fullName = null;
     const nameMatch = text.match(/<span[^>]*id=["']lblHoTen["'][^>]*>(.*?)<\/span>/i) ||
                       text.match(/class=["']username["'][^>]*>(.*?)<\/span>/i) ||
@@ -112,7 +123,11 @@ async function verifyHuflitPortal(username, password) {
     };
   }
 
-  return { success: false, error: 'Không thể kết nối đến cổng Portal HUFLIT' };
+  if (hasLoginForm) {
+    return { success: false, error: 'Đăng nhập portal không thành công, vui lòng kiểm tra lại thông tin' };
+  }
+
+  return { success: false, error: 'Không thể xác thực với cổng Portal HUFLIT' };
 }
 
 export default {
@@ -157,13 +172,22 @@ export default {
           });
         }
 
-        // Tạo session chính thức có định danh sinh viên
+        // Tạo session chính thức có định danh sinh viên hợp lệ theo USER_ID_PATTERN
+        const safeStudentId = verifyResult.studentId
+          .replace(/[^A-Za-z0-9_-]/g, '_')
+          .slice(0, 56);
         const session = await createSession(env.JIROMAP_SESSION_SECRET, {
-          userId: `sv_${verifyResult.studentId}`,
+          userId: `sv_${safeStudentId}`,
           studentId: verifyResult.studentId,
           fullName: verifyResult.fullName,
           isHuflit: true,
         });
+        if (!session) {
+          return new Response(JSON.stringify({ error: 'Session service unavailable' }), {
+            status: 503,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
 
         return new Response(JSON.stringify({
           success: true,

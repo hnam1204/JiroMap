@@ -58,14 +58,19 @@ class MapMarkerService {
 
   Future<void> clearFriendMarker(MapLibreMapController controller) {
     return _enqueue(() async {
-      if (_friendCircle != null) {
-        await controller.removeCircle(_friendCircle!);
+      try {
+        if (_friendCircle != null) {
+          await controller.removeCircle(_friendCircle!);
+        }
+        if (_friendSymbol != null) {
+          await controller.removeSymbol(_friendSymbol!);
+        }
+      } catch (_) {
+        // Ignore stale marker handles when the map style reloads or disposes.
+      } finally {
+        _friendCircle = null;
+        _friendSymbol = null;
       }
-      if (_friendSymbol != null) {
-        await controller.removeSymbol(_friendSymbol!);
-      }
-      _friendCircle = null;
-      _friendSymbol = null;
     });
   }
 

@@ -38,7 +38,7 @@ class _StartupScreenState extends State<StartupScreen> {
     await Future<void>.delayed(const Duration(milliseconds: 800));
     if (!mounted) return;
 
-    if (locationGranted && locationEnabled && asked) {
+    if (asked || (locationGranted && locationEnabled)) {
       _openMap();
       return;
     }
@@ -294,10 +294,15 @@ class _PermissionIntroState extends State<_PermissionIntro>
 
     if (step == 0) {
       // BƯỚC 1: VỊ TRÍ
-      if (!_isLocationGranted) {
+      final alreadyAsked = prefs.getBool(widget.permissionAskedKey) ?? false;
+      if (!_isLocationGranted &&
+          !alreadyAsked &&
+          _locationPermission != LocationPermission.deniedForever) {
         await Future.delayed(const Duration(milliseconds: 400));
+        if (!mounted) return;
         await _locationService.requestPermissionOnce();
         await prefs.setBool(widget.permissionAskedKey, true);
+        if (!mounted) return;
         await _refreshState();
       }
       // Chuyển sang bước 2
@@ -307,10 +312,16 @@ class _PermissionIntroState extends State<_PermissionIntro>
       }
     } else if (step == 1) {
       // BƯỚC 2: THÔNG BÁO
-      if (!_isNotifGranted) {
+      final alreadyAskedNotif =
+          prefs.getBool(widget.notificationAskedKey) ?? false;
+      if (!_isNotifGranted &&
+          !alreadyAskedNotif &&
+          _notifPermission != NotificationPermissionState.permanentlyDenied) {
         await Future.delayed(const Duration(milliseconds: 500));
+        if (!mounted) return;
         await _notifService.request();
         await prefs.setBool(widget.notificationAskedKey, true);
+        if (!mounted) return;
         await _refreshState();
       }
       // Chuyển sang bước 3 (Danh bạ - Tự động ghi nhận thông tin)
@@ -337,8 +348,13 @@ class _PermissionIntroState extends State<_PermissionIntro>
     }
   }
 
-  void _onProceed() {
-    widget.onFinished();
+  Future<void> _onProceed() async {
+    final prefs = await SharedPreferences.getInstance();
+    await Future.wait([
+      prefs.setBool(widget.permissionAskedKey, true),
+      prefs.setBool(widget.notificationAskedKey, true),
+    ]);
+    if (mounted) widget.onFinished();
   }
 
   @override

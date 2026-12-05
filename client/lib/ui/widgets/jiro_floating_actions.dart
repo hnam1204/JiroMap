@@ -5,11 +5,15 @@ import '../../core/theme/app_tokens.dart';
 class JiroFloatingActions extends StatelessWidget {
   final VoidCallback onSearch;
   final VoidCallback onRecenter;
+  final bool isHybrid;
+  final VoidCallback? onToggleLayer;
 
   const JiroFloatingActions({
     super.key,
     required this.onSearch,
     required this.onRecenter,
+    this.isHybrid = false,
+    this.onToggleLayer,
   });
 
   @override
@@ -19,10 +23,25 @@ class JiroFloatingActions extends StatelessWidget {
       children: [
         _FloatingAction(
             icon: Icons.search_outlined, label: 'Tìm kiếm', onTap: onSearch),
-        _FloatingAction(
-            icon: Icons.my_location_outlined,
-            label: 'Định vị tôi',
-            onTap: onRecenter),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (onToggleLayer != null) ...[
+              _FloatingAction(
+                icon: isHybrid
+                    ? Icons.map_outlined
+                    : Icons.satellite_alt_rounded,
+                label: isHybrid ? 'Bản đồ đường phố' : 'Bản đồ vệ tinh',
+                onTap: onToggleLayer!,
+              ),
+              const SizedBox(width: 10),
+            ],
+            _FloatingAction(
+                icon: Icons.my_location_outlined,
+                label: 'Định vị tôi',
+                onTap: onRecenter),
+          ],
+        ),
       ],
     );
   }

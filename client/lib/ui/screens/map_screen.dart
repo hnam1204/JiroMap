@@ -59,6 +59,7 @@ class _MapScreenState extends State<MapScreen> {
   SessionCredential? _currentCredential;
   AppUpdateSnapshot? _updateSnapshot;
   bool _updateBannerDismissed = false;
+  bool _isHybridMap = false;
 
   @override
   void initState() {
@@ -106,15 +107,18 @@ class _MapScreenState extends State<MapScreen> {
     setState(() => _updateSnapshot = updated);
   }
 
-  Future<void> _bootstrapSession() async {
+  Future<void> _bootstrapSession({Uri? customEndpoint}) async {
     try {
-      final cached = await _sessionService.loadCached();
-      final credential = cached ??
-          await _sessionService.create(endpoint: AppConstants.sessionEndpoint);
+      final cached = customEndpoint == null ? await _sessionService.loadCached() : null;
+      final endpoint = customEndpoint ?? AppConstants.sessionEndpoint;
+      final credential =
+          cached ?? await _sessionService.create(endpoint: endpoint);
       if (!mounted) return;
-      _currentCredential = credential;
-      _sessionToken = credential.token;
-      _config.myId = credential.userId;
+      setState(() {
+        _currentCredential = credential;
+        _sessionToken = credential.token;
+        _config.myId = credential.userId;
+      });
       _connectSocket();
     } catch (_) {
       if (mounted) setState(() => _isConnected = false);
@@ -174,12 +178,20 @@ class _MapScreenState extends State<MapScreen> {
 
         _applyUserPosition(pos, center: true);
 
+        final safeSpeed =
+            (speed.isFinite && speed >= 0 && speed <= 500) ? speed : 0.0;
+        final safeHeading = (pos.heading.isFinite &&
+                pos.heading >= 0 &&
+                pos.heading <= 360)
+            ? pos.heading
+            : 0.0;
+
         final telemetry = TelemetryData(
           userId: _config.myId,
           lat: pos.latitude,
           lng: pos.longitude,
-          speed: speed,
-          heading: pos.heading,
+          speed: safeSpeed,
+          heading: safeHeading,
           timestamp: DateTime.now().millisecondsSinceEpoch,
         );
         final now = DateTime.now();
@@ -297,18 +309,47 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
+  void _toggleMapLayer() {
+    final nextHybrid = !_isHybridMap;
+    final nextStyle = nextHybrid
+        ? AppConstants.mapStyleGoogleHybrid
+        : AppConstants.mapStyleGoogleRoadmap;
+    setState(() {
+      _isHybridMap = nextHybrid;
+      _styleLoaded = false;
+    });
+    _markerService.reset();
+    unawaited(_mapController?.setStyle(nextStyle));
+    ToastService.show(
+      context,
+      message: nextHybrid
+          ? 'Đã chuyển sang Vệ tinh Hybrid'
+          : 'Đã chuyển sang Bản đồ Đường phố',
+      icon: nextHybrid ? Icons.satellite_alt_rounded : Icons.map_outlined,
+    );
+  }
+
   void _openSettings() {
     showDialog(
       context: context,
       builder: (_) => SettingsDialog(
         config: _config,
         onSave: (newCfg) {
+          final serverChanged = newCfg.serverUrl != _config.serverUrl;
           setState(() {
             _config.myId = newCfg.myId;
             _config.friendId = newCfg.friendId;
             _config.serverUrl = newCfg.serverUrl;
           });
-          unawaited(_bootstrapSession());
+          if (serverChanged || _sessionToken == null) {
+            final uri = Uri.parse(newCfg.serverUrl);
+            final scheme = uri.scheme == 'wss' ? 'https' : 'http';
+            unawaited(_bootstrapSession(
+              customEndpoint: uri.replace(scheme: scheme, path: '/api/session'),
+            ));
+          } else {
+            _connectSocket();
+          }
         },
       ),
     );
@@ -347,6 +388,11 @@ class _MapScreenState extends State<MapScreen> {
               _styleLoaded = true;
               final position = _myCurrentPosition;
               if (position != null) _applyUserPosition(position, center: true);
+              final controller = _mapController;
+              final friend = _friendData;
+              if (controller != null && friend != null) {
+                unawaited(_markerService.updateFriendMarker(controller, friend));
+              }
             },
           ),
 
@@ -450,6 +496,8 @@ class _MapScreenState extends State<MapScreen> {
                     message: 'Khám phá khu vực xung quanh',
                     icon: Icons.search_outlined,
                   ),
+                  isHybrid: _isHybridMap,
+                  onToggleLayer: _toggleMapLayer,
                   onRecenter: _recenterOnUser,
                 ),
               ),

@@ -27,8 +27,19 @@ class WebSocketService {
       final channel = WebSocketChannel.connect(Uri.parse(serverUrl));
       _channel = channel;
 
-      // Đăng ký ID
-      channel.sink.add(jsonEncode({'type': 'auth', 'token': sessionToken}));
+      // Chỉ gửi auth sau khi WebSocket handshake sẵn sàng
+      unawaited(
+        channel.ready.then(
+          (_) {
+            if (generation == _connectionGeneration &&
+                identical(_channel, channel)) {
+              channel.sink
+                  .add(jsonEncode({'type': 'auth', 'token': sessionToken}));
+            }
+          },
+          onError: (_) {},
+        ),
+      );
 
       channel.stream.listen(
         (message) {

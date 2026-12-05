@@ -39,7 +39,9 @@ class HuflitAuthService {
 
       final data = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
 
-      if (response.statusCode == 200 && data['success'] == true) {
+      if (response.statusCode == 200 &&
+          data['success'] == true &&
+          data['session'] is Map<String, dynamic>) {
         final sessionData = data['session'] as Map<String, dynamic>;
         final credential = SessionCredential.fromJson(sessionData);
         await _sessionService.saveCredential(credential);
