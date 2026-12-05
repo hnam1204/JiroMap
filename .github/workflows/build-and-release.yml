@@ -82,7 +82,7 @@ jobs:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
         run: |
           cd client
-          shorebird patch android --release-version="${{ github.event.inputs.release_version }}" --track=stable --no-confirm
+          shorebird patch --platforms=android --release-version="${{ github.event.inputs.release_version }}" --track=stable -- --android-skip-build-dependency-validation
 
       - name: Build Android Release APK (Shorebird)
         if: steps.sb.outputs.enabled == 'true' && (github.event_name != 'workflow_dispatch' || github.event.inputs.mode != 'patch')
@@ -90,7 +90,7 @@ jobs:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
         run: |
           cd client
-          shorebird release android --artifact apk --flutter-version=3.41.9 --no-confirm
+          shorebird release --platforms=android --artifact=apk --flutter-version=3.41.9 -- --android-skip-build-dependency-validation
 
       - name: Build Android Release APK (Standard Flutter Fallback)
         if: steps.sb.outputs.enabled != 'true'
@@ -168,7 +168,7 @@ jobs:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
         run: |
           cd client
-          shorebird patch ios --release-version="${{ github.event.inputs.release_version }}" --track=stable --no-confirm --no-codesign
+          shorebird patch --platforms=ios --release-version="${{ github.event.inputs.release_version }}" --track=stable --no-codesign
 
       - name: Build iOS Release (Shorebird Unsigned)
         if: steps.sb.outputs.enabled == 'true' && (github.event_name != 'workflow_dispatch' || github.event.inputs.mode != 'patch')
@@ -176,7 +176,7 @@ jobs:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
         run: |
           cd client
-          shorebird release ios --no-codesign --flutter-version=3.41.9 --no-confirm
+          shorebird release --platforms=ios --no-codesign --flutter-version=3.41.9
 
       - name: Build iOS Release (Standard Flutter Fallback)
         if: steps.sb.outputs.enabled != 'true'
