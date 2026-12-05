@@ -23,7 +23,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
   late final TextEditingController _myIdController;
   late final TextEditingController _friendIdController;
   late final TextEditingController _serverController;
-  late Future<AppUpdateInfo?> _updateFuture;
+  late Future<AppUpdateSnapshot> _updateFuture;
 
   @override
   void initState() {
@@ -31,7 +31,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
     _myIdController = TextEditingController(text: widget.config.myId);
     _friendIdController = TextEditingController(text: widget.config.friendId);
     _serverController = TextEditingController(text: widget.config.serverUrl);
-    _updateFuture = _updateService.checkForUpdate();
+    _updateFuture = _updateService.checkAll();
   }
 
   @override
@@ -136,8 +136,14 @@ class _SettingsDialogState extends State<SettingsDialog> {
               _UpdateSection(
                 future: _updateFuture,
                 onRetry: () => setState(
-                    () => _updateFuture = _updateService.checkForUpdate()),
-                onUpdate: (update) => _updateService.openUpdate(update),
+                    () => _updateFuture = _updateService.checkAll()),
+                onApplyOta: () async {
+                  await _updateService.applyOtaPatch();
+                  if (mounted) {
+                    setState(() => _updateFuture = _updateService.checkAll());
+                  }
+                },
+                onOpenBinary: (update) => _updateService.openUpdate(update),
               ),
             ],
           ),
@@ -163,18 +169,48 @@ class _SettingsDialogState extends State<SettingsDialog> {
   }
 }
 
-class _UpdateSection extends StatelessWidget {
-  final Future<AppUpdateInfo?> future;
+class _UpdateSection extends StatefulWidget {
+  final Future<AppUpdateSnapshot> future;
   final VoidCallback onRetry;
-  final Future<bool> Function(AppUpdateInfo update) onUpdate;
+  final Future<void> Function() onApplyOta;
+  final Future<bool> Function(AppUpdateInfo update) onOpenBinary;
 
-  const _UpdateSection(
-      {required this.future, required this.onRetry, required this.onUpdate});
+  const _UpdateSection({
+    required this.future,
+    required this.onRetry,
+    required this.onApplyOta,
+    required this.onOpenBinary,
+  });
+
+  @override
+  State<_UpdateSection> createState() => _UpdateSectionState();
+}
+
+class _UpdateSectionState extends State<_UpdateSection> {
+  bool _isUpdatingOta = false;
+  String? _otaInstallError;
+
+  Future<void> _startOtaInstall() async {
+    if (_isUpdatingOta) return;
+    setState(() {
+      _isUpdatingOta = true;
+      _otaInstallError = null;
+    });
+    try {
+      await widget.onApplyOta();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _otaInstallError = 'Lỗi cập nhật OTA: $e');
+      }
+    } finally {
+      if (mounted) setState(() => _isUpdatingOta = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<AppUpdateInfo?>(
-      future: future,
+    return FutureBuilder<AppUpdateSnapshot>(
+      future: widget.future,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const ListTile(
@@ -183,30 +219,113 @@ class _UpdateSection extends StatelessWidget {
                 width: 20,
                 height: 20,
                 child: CircularProgressIndicator(strokeWidth: 2)),
-            title: Text('Đang kiểm tra phiên bản...',
+            title: Text('Đang kiểm tra bản cập nhật OTA...',
                 style: TextStyle(fontSize: 12)),
           );
         }
-        if (snapshot.hasError) {
+        if (snapshot.hasError || !snapshot.hasData) {
           return _UpdateMessage(
             icon: Icons.cloud_off_rounded,
             message: 'Không thể kiểm tra bản cập nhật lúc này.',
             actionLabel: 'Thử lại',
-            onAction: onRetry,
+            onAction: widget.onRetry,
           );
         }
-        final update = snapshot.data;
-        if (update == null) {
-          return const _UpdateMessage(
-            icon: Icons.verified_rounded,
-            message: 'Jiro Map đang ở phiên bản mới nhất.',
+
+        final data = snapshot.data!;
+        final children = <Widget>[
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+              children: [
+                Text(
+                  'Phiên bản: ${data.versionLabel}',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  data.otaSupported ? 'OTA sẵn sàng' : 'Bản cài đặt chuẩn',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: data.otaSupported
+                        ? AppColors.emeraldPulse
+                        : AppColors.textMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ];
+
+        if (_otaInstallError != null) {
+          children.add(
+            _UpdateMessage(
+              icon: Icons.error_outline_rounded,
+              iconColor: AppColors.roseAlert,
+              message: _otaInstallError!,
+              actionLabel: 'Thử lại',
+              onAction: _startOtaInstall,
+            ),
+          );
+        } else if (_isUpdatingOta) {
+          children.add(
+            const _UpdateMessage(
+              icon: Icons.downloading_rounded,
+              message: 'Đang tải và cài bản vá trực tiếp trong app...',
+            ),
+          );
+        } else if (data.needsRestart) {
+          children.add(
+            const _UpdateMessage(
+              icon: Icons.restart_alt_rounded,
+              iconColor: AppColors.emeraldPulse,
+              message:
+                  'Bản cập nhật đã sẵn sàng! Hãy đóng và mở lại Jiro Map để áp dụng.',
+            ),
+          );
+        } else if (data.hasOtaPatch) {
+          children.add(
+            _UpdateMessage(
+              icon: Icons.system_update_rounded,
+              iconColor: AppColors.accentBlue,
+              message: 'Có bản cập nhật mới — tải thẳng trong app (OTA).',
+              actionLabel: 'Cập nhật ngay',
+              onAction: _startOtaInstall,
+            ),
+          );
+        } else if (data.binaryUpdate != null) {
+          children.add(
+            _UpdateMessage(
+              icon: Icons.install_mobile_rounded,
+              iconColor: AppColors.accentBlue,
+              message:
+                  'Có bản cài đặt mới: v${data.binaryUpdate!.version}',
+              actionLabel: 'Tải bản mới',
+              onAction: () => widget.onOpenBinary(data.binaryUpdate!),
+            ),
+          );
+        } else {
+          children.add(
+            _UpdateMessage(
+              icon: Icons.verified_rounded,
+              iconColor: AppColors.emeraldPulse,
+              message: data.binaryError != null && !data.otaSupported
+                  ? 'Không thể kiểm tra máy chủ cập nhật.'
+                  : 'Jiro Map đang ở phiên bản mới nhất.',
+              actionLabel: 'Kiểm tra',
+              onAction: widget.onRetry,
+            ),
           );
         }
-        return _UpdateMessage(
-          icon: Icons.system_update_rounded,
-          message: 'Có phiên bản Jiro Map mới: v${update.version}',
-          actionLabel: 'Cập nhật',
-          onAction: () => onUpdate(update),
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: children,
         );
       },
     );
@@ -215,15 +334,18 @@ class _UpdateSection extends StatelessWidget {
 
 class _UpdateMessage extends StatelessWidget {
   final IconData icon;
+  final Color iconColor;
   final String message;
   final String? actionLabel;
   final VoidCallback? onAction;
 
-  const _UpdateMessage(
-      {required this.icon,
-      required this.message,
-      this.actionLabel,
-      this.onAction});
+  const _UpdateMessage({
+    required this.icon,
+    this.iconColor = AppColors.primary,
+    required this.message,
+    this.actionLabel,
+    this.onAction,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -236,14 +358,25 @@ class _UpdateMessage extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(icon, size: 18, color: AppColors.primary),
+          Icon(icon, size: 18, color: iconColor),
           const SizedBox(width: 8),
           Expanded(
               child: Text(message,
                   style: const TextStyle(
                       fontSize: 12, color: AppColors.textDark))),
           if (actionLabel != null)
-            TextButton(onPressed: onAction, child: Text(actionLabel!)),
+            TextButton(
+              onPressed: onAction,
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(
+                actionLabel!,
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
         ],
       ),
     );

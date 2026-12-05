@@ -6,13 +6,27 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Build mode: release (full APK/IPA) or patch (Shorebird OTA patch)'
+        required: true
+        default: 'release'
+        type: choice
+        options:
+          - release
+          - patch
+      release_version:
+        description: 'Target release version for OTA patch (e.g. 1.0.10+12 or latest)'
+        required: false
+        default: 'latest'
+        type: string
 
 permissions:
   contents: write
 
 jobs:
   build-android:
-    name: Build Android APK
+    name: Build Android APK / OTA Patch
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Source Code
@@ -24,24 +38,70 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Sync App Version
+        id: ver
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            BUILD_NAME="${GITHUB_REF_NAME#v}"
+          else
+            BUILD_NAME="$(grep '^version:' client/pubspec.yaml | sed -E 's/version:\s*([^+]+).*/\1/' | tr -d '[:space:]')"
+          fi
+          BUILD_NUMBER="${{ github.run_number }}"
+          sed -i -E "s/^version:.*/version: ${BUILD_NAME}+${BUILD_NUMBER}/" client/pubspec.yaml
+          echo "name=${BUILD_NAME}" >> "$GITHUB_OUTPUT"
+          echo "number=${BUILD_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "Synced client/pubspec.yaml to ${BUILD_NAME}+${BUILD_NUMBER}"
+
+      - name: Check Shorebird Configuration
+        id: sb
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          if [ -n "$SHOREBIRD_TOKEN" ] && ! grep -q "REPLACE_WITH_SHOREBIRD_APP_ID" client/shorebird.yaml; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Set up Flutter
+        if: steps.sb.outputs.enabled != 'true'
         uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.41.9'
           cache: true
 
-      - name: Install Dependencies
+      - name: Set up Shorebird
+        if: steps.sb.outputs.enabled == 'true'
+        uses: shorebirdtech/setup-shorebird@v1
+        with:
+          cache: true
+
+      - name: Publish Android OTA Patch (Shorebird)
+        if: steps.sb.outputs.enabled == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'patch'
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          cd client
+          shorebird patch android --release-version="${{ github.event.inputs.release_version }}" --track=stable --no-confirm
+
+      - name: Build Android Release APK (Shorebird)
+        if: steps.sb.outputs.enabled == 'true' && !(github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'patch')
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          cd client
+          shorebird release android --artifact apk --flutter-version=3.41.9 --no-confirm
+
+      - name: Build Android Release APK (Standard Flutter Fallback)
+        if: steps.sb.outputs.enabled != 'true'
         run: |
           cd client
           flutter pub get
-
-      - name: Build Android Release APK
-        run: |
-          cd client
           mkdir -p build/symbols
-          flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols --android-skip-build-dependency-validation
+          flutter build apk --release --build-name="${{ steps.ver.outputs.name }}" --build-number="${{ steps.ver.outputs.number }}" --split-per-abi --obfuscate --split-debug-info=build/symbols --android-skip-build-dependency-validation
 
       - name: Stage Android APK Artifact
+        if: !(steps.sb.outputs.enabled == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'patch')
         run: |
           if [ -f "client/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk" ]; then
             cp client/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$GITHUB_WORKSPACE/Jiro-Map-${GITHUB_REF_NAME}.apk"
@@ -50,6 +110,7 @@ jobs:
           fi
 
       - name: Upload Android Artifact
+        if: !(steps.sb.outputs.enabled == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'patch')
         uses: actions/upload-artifact@v4
         with:
           name: Jiro-Map-Android-APK
@@ -57,40 +118,94 @@ jobs:
           retention-days: 7
 
   build-ios:
-    name: Build iOS IPA (Sideload)
+    name: Build iOS IPA / OTA Patch
     runs-on: macos-latest
     steps:
       - name: Checkout Source Code
         uses: actions/checkout@v4
 
+      - name: Sync App Version
+        id: ver
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            BUILD_NAME="${GITHUB_REF_NAME#v}"
+          else
+            BUILD_NAME="$(grep '^version:' client/pubspec.yaml | sed -E 's/version:\s*([^+]+).*/\1/' | tr -d '[:space:]')"
+          fi
+          BUILD_NUMBER="${{ github.run_number }}"
+          sed -i '' -E "s/^version:.*/version: ${BUILD_NAME}+${BUILD_NUMBER}/" client/pubspec.yaml
+          echo "name=${BUILD_NAME}" >> "$GITHUB_OUTPUT"
+          echo "number=${BUILD_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "Synced client/pubspec.yaml to ${BUILD_NAME}+${BUILD_NUMBER}"
+
+      - name: Check Shorebird Configuration
+        id: sb
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          if [ -n "$SHOREBIRD_TOKEN" ] && ! grep -q "REPLACE_WITH_SHOREBIRD_APP_ID" client/shorebird.yaml; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Set up Flutter
+        if: steps.sb.outputs.enabled != 'true'
         uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.41.9'
           cache: true
 
-      - name: Install Dependencies
+      - name: Set up Shorebird
+        if: steps.sb.outputs.enabled == 'true'
+        uses: shorebirdtech/setup-shorebird@v1
+        with:
+          cache: true
+
+      - name: Publish iOS OTA Patch (Shorebird)
+        if: steps.sb.outputs.enabled == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'patch'
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          cd client
+          shorebird patch ios --release-version="${{ github.event.inputs.release_version }}" --track=stable --no-confirm --no-codesign
+
+      - name: Build iOS Release (Shorebird Unsigned)
+        if: steps.sb.outputs.enabled == 'true' && !(github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'patch')
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          cd client
+          shorebird release ios --no-codesign --flutter-version=3.41.9 --no-confirm
+
+      - name: Build iOS Release (Standard Flutter Fallback)
+        if: steps.sb.outputs.enabled != 'true'
         run: |
           cd client
           flutter pub get
-      - name: Build iOS Release (Unsigned)
-        run: |
-          cd client
           mkdir -p build/symbols
-          flutter build ios --release --no-codesign --obfuscate --split-debug-info=build/symbols
+          flutter build ios --release --no-codesign --build-name="${{ steps.ver.outputs.name }}" --build-number="${{ steps.ver.outputs.number }}" --obfuscate --split-debug-info=build/symbols
 
       - name: Package IPA from Payload
+        if: !(steps.sb.outputs.enabled == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'patch')
         run: |
-          cd client/build/ios/iphoneos
-          # Strip debug symbols from binaries and dynamic frameworks
-          strip -S Runner.app/Runner 2>/dev/null || true
-          find Runner.app/Frameworks -type f -perm +111 -exec strip -S {} + 2>/dev/null || true
-          mkdir -p Payload
-          cp -r Runner.app Payload/
+          if [ -d "client/build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app" ]; then
+            APP_DIR="client/build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app"
+          elif [ -d "client/build/ios/iphoneos/Runner.app" ]; then
+            APP_DIR="client/build/ios/iphoneos/Runner.app"
+          else
+            echo "Runner.app not found!"
+            exit 1
+          fi
+          mkdir -p ipa-staging/Payload
+          cp -r "$APP_DIR" ipa-staging/Payload/Runner.app
+          strip -S ipa-staging/Payload/Runner.app/Runner 2>/dev/null || true
+          find ipa-staging/Payload/Runner.app/Frameworks -type f -perm +111 -exec strip -S {} + 2>/dev/null || true
+          cd ipa-staging
           zip -9 -qr "$GITHUB_WORKSPACE/Jiro-Map-${GITHUB_REF_NAME}.ipa" Payload
-          cd ../../..
 
       - name: Upload iOS Artifact
+        if: !(steps.sb.outputs.enabled == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'patch')
         uses: actions/upload-artifact@v4
         with:
           name: Jiro-Map-iOS-IPA
@@ -99,7 +214,7 @@ jobs:
 
   publish-release:
     name: Publish to GitHub Releases
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') && !(github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'patch')
     needs: [build-android, build-ios]
     runs-on: ubuntu-latest
     steps:
@@ -135,6 +250,7 @@ jobs:
               - Cài đặt không qua App Store bằng: **TrollStore**, **AltStore**, **Sideloadly**, hoặc **Scarlet**.
             
             ### ⚡ Tính năng nổi bật:
+            - Hỗ trợ cập nhật bản vá OTA trực tiếp bên trong app qua nút **Cập nhật**.
             - Bản đồ Google Maps Đường phố & Vệ tinh Hybrid độ nét cao.
             - Giao diện Dynamic Island & Cockpit Speedometer HUD.
             - Tọa độ GPS độ nhạy cao 2m, đo tốc độ $km/h$ thời gian thực.

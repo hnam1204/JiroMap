@@ -1,0 +1,4 @@
+# Shorebird OTA Code Push configuration
+# Replace app_id below after running `shorebird init` with your Shorebird account.
+app_id: REPLACE_WITH_SHOREBIRD_APP_ID
+auto_update: false

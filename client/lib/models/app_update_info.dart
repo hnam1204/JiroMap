@@ -1,3 +1,5 @@
+import 'package:shorebird_code_push/shorebird_code_push.dart';
+
 class AppUpdateInfo {
   final String version;
   final String releaseUrl;
@@ -38,4 +40,33 @@ class AppUpdateInfo {
       notes: json['body']?.toString() ?? '',
     );
   }
+}
+
+class AppUpdateSnapshot {
+  final String appVersion;
+  final int? currentPatchNumber;
+  final bool otaSupported;
+  final UpdateStatus otaStatus;
+  final AppUpdateInfo? binaryUpdate;
+  final String? otaError;
+  final String? binaryError;
+
+  const AppUpdateSnapshot({
+    required this.appVersion,
+    required this.currentPatchNumber,
+    required this.otaSupported,
+    required this.otaStatus,
+    required this.binaryUpdate,
+    this.otaError,
+    this.binaryError,
+  });
+
+  bool get hasOtaPatch => otaStatus == UpdateStatus.outdated;
+  bool get needsRestart => otaStatus == UpdateStatus.restartRequired;
+  bool get hasBinaryUpdate => binaryUpdate != null;
+  bool get hasAnyUpdate => hasOtaPatch || needsRestart || hasBinaryUpdate;
+
+  String get versionLabel => currentPatchNumber != null
+      ? 'v$appVersion (Bản vá #$currentPatchNumber)'
+      : 'v$appVersion';
 }

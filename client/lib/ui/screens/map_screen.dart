@@ -5,9 +5,11 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/utils/toast_service.dart';
+import '../../models/app_update_info.dart';
 import '../../models/connection_config.dart';
 import '../../models/session_credential.dart';
 import '../../models/telemetry_data.dart';
+import '../../services/app_update_service.dart';
 import '../../services/location_service.dart';
 import '../../services/map_marker_service.dart';
 import '../../services/session_service.dart';
@@ -20,6 +22,7 @@ import '../widgets/friend_status_card.dart';
 import '../widgets/huflit_login_dialog.dart';
 import '../widgets/scratch_map_dialog.dart';
 import '../widgets/settings_dialog.dart';
+import '../widgets/update_banner.dart';
 
 class MapScreen extends StatefulWidget {
   const MapScreen({super.key});
@@ -33,6 +36,7 @@ class _MapScreenState extends State<MapScreen> {
   final WebSocketService _socketService = WebSocketService();
   final MapMarkerService _markerService = MapMarkerService();
   final SessionService _sessionService = SessionService();
+  final AppUpdateService _updateService = AppUpdateService();
 
   final ConnectionConfig _config = ConnectionConfig(
     myId: AppConstants.defaultMyId,
@@ -53,12 +57,15 @@ class _MapScreenState extends State<MapScreen> {
   DateTime? _lastTelemetrySentAt;
   String? _sessionToken;
   SessionCredential? _currentCredential;
+  AppUpdateSnapshot? _updateSnapshot;
+  bool _updateBannerDismissed = false;
 
   @override
   void initState() {
     super.initState();
     // The map must remain interactive while an anonymous session is issued.
     unawaited(_bootstrapSession());
+    unawaited(_checkForUpdates());
     _bootstrapLocationAndApp();
   }
 
@@ -82,6 +89,21 @@ class _MapScreenState extends State<MapScreen> {
     _startTrackingStream();
     unawaited(_resolveInitialLocation());
     if (mounted) setState(() => _isLocating = false);
+  }
+
+  Future<void> _checkForUpdates() async {
+    try {
+      final snapshot = await _updateService.checkAll();
+      if (!mounted || !snapshot.hasAnyUpdate) return;
+      setState(() => _updateSnapshot = snapshot);
+    } catch (_) {}
+  }
+
+  Future<void> _applyOtaUpdate() async {
+    await _updateService.applyOtaPatch();
+    final updated = await _updateService.checkAll();
+    if (!mounted) return;
+    setState(() => _updateSnapshot = updated);
   }
 
   Future<void> _bootstrapSession() async {
@@ -392,6 +414,27 @@ class _MapScreenState extends State<MapScreen> {
               onHuflitLogin: _openHuflitLogin,
             ),
           ),
+
+          if (_updateSnapshot != null &&
+              _updateSnapshot!.hasAnyUpdate &&
+              !_updateBannerDismissed)
+            Positioned(
+              top: safeAreaTop + 72,
+              left: 16,
+              right: 16,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  child: UpdateBanner(
+                    snapshot: _updateSnapshot!,
+                    onApplyOta: _applyOtaUpdate,
+                    onOpenBinary: _updateService.openUpdate,
+                    onDismiss: () =>
+                        setState(() => _updateBannerDismissed = true),
+                  ),
+                ),
+              ),
+            ),
 
           // 4. Jiro quick actions
           Positioned(

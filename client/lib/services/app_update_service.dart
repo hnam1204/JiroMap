@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:shorebird_code_push/shorebird_code_push.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/app_update_info.dart';
 
@@ -11,12 +12,67 @@ class AppUpdateService {
     'https://api.github.com/repos/$repository/releases/latest',
   );
 
+  final ShorebirdUpdater _updater;
+
+  AppUpdateService({ShorebirdUpdater? updater})
+      : _updater = updater ?? ShorebirdUpdater();
+
+  bool get isOtaSupported => _updater.isAvailable;
+
   Future<String> currentVersion() async {
     final info = await PackageInfo.fromPlatform();
     return info.version;
   }
 
-  Future<AppUpdateInfo?> checkForUpdate() async {
+  Future<AppUpdateSnapshot> checkAll() async {
+    final version = await currentVersion();
+    final otaSupported = _updater.isAvailable;
+
+    int? currentPatchNumber;
+    UpdateStatus otaStatus = UpdateStatus.unavailable;
+    String? otaError;
+
+    if (otaSupported) {
+      try {
+        final patch = await _updater.readCurrentPatch();
+        currentPatchNumber = patch?.number;
+      } catch (_) {}
+
+      try {
+        otaStatus = await _updater.checkForUpdate();
+      } catch (e) {
+        otaError = e.toString();
+      }
+    }
+
+    AppUpdateInfo? binaryUpdate;
+    String? binaryError;
+    try {
+      binaryUpdate = await checkForUpdate(installedVersion: version);
+    } catch (e) {
+      binaryError = e.toString();
+    }
+
+    return AppUpdateSnapshot(
+      appVersion: version,
+      currentPatchNumber: currentPatchNumber,
+      otaSupported: otaSupported,
+      otaStatus: otaStatus,
+      binaryUpdate: binaryUpdate,
+      otaError: otaError,
+      binaryError: binaryError,
+    );
+  }
+
+  Future<UpdateStatus> applyOtaPatch() async {
+    if (!_updater.isAvailable) {
+      return UpdateStatus.unavailable;
+    }
+    await _updater.update();
+    return _updater.checkForUpdate();
+  }
+
+  Future<AppUpdateInfo?> checkForUpdate({String? installedVersion}) async {
     final response = await http.get(
       _latestReleaseUri,
       headers: const {'Accept': 'application/vnd.github+json'},
@@ -28,7 +84,8 @@ class AppUpdateService {
     final release = AppUpdateInfo.fromGitHubRelease(
       jsonDecode(response.body) as Map<String, dynamic>,
     );
-    if (!VersionComparator.isNewer(release.version, await currentVersion())) {
+    final current = installedVersion ?? await currentVersion();
+    if (!VersionComparator.isNewer(release.version, current)) {
       return null;
     }
     return release;
