@@ -369,7 +369,7 @@ class LocationService {
         activityType: ActivityType.other,
         distanceFilter: filter,
         pauseLocationUpdatesAutomatically: false,
-        showBackgroundLocationIndicator: backgroundEnabled,
+        showBackgroundLocationIndicator: false,
         allowBackgroundLocationUpdates: backgroundEnabled,
       );
     }
