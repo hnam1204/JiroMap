@@ -784,7 +784,7 @@ class _UpdateSectionState extends State<_UpdateSection> {
         } else if (data.binaryUpdate != null) {
           children.add(
             _UpdateMessage(
-              icon: Icons.system_update_rounded,
+              icon: Icons.install_mobile_rounded,
               iconColor: AppColors.accentBlue,
               message: 'Có bản cập nhật mới: v${data.binaryUpdate!.version}',
               actionLabel: 'Cập nhật ngay',

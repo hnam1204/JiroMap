@@ -82,7 +82,7 @@ jobs:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
         run: |
           cd client
-          shorebird patch --platforms=android --release-version="${{ github.event.inputs.release_version }}" --track=stable -- --android-skip-build-dependency-validation
+          shorebird patch --platforms=android --release-version="${{ github.event.inputs.release_version }}" --track=stable --allow-asset-diffs -- --android-skip-build-dependency-validation
 
       - name: Build Android Release APK (Shorebird)
         if: steps.sb.outputs.enabled == 'true' && (github.event_name != 'workflow_dispatch' || github.event.inputs.mode != 'patch')
@@ -168,7 +168,7 @@ jobs:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
         run: |
           cd client
-          shorebird patch --platforms=ios --release-version="${{ github.event.inputs.release_version }}" --track=stable --no-codesign
+          shorebird patch --platforms=ios --release-version="${{ github.event.inputs.release_version }}" --track=stable --no-codesign --allow-asset-diffs
 
       - name: Build iOS Release (Shorebird Unsigned)
         if: steps.sb.outputs.enabled == 'true' && (github.event_name != 'workflow_dispatch' || github.event.inputs.mode != 'patch')
