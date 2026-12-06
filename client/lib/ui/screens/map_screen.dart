@@ -8,6 +8,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_constants.dart';
+import '../../core/utils/formatters.dart';
 import '../../core/utils/toast_service.dart';
 import '../../models/app_notification_item.dart';
 import '../../models/app_update_info.dart';
@@ -35,10 +36,10 @@ import '../widgets/friend_status_card.dart';
 import '../widgets/friends_sheet.dart';
 import '../widgets/notification_sheet.dart';
 import '../widgets/place_checkin_sheet.dart';
-import '../widgets/scratch_map_hud.dart';
 import '../widgets/settings_dialog.dart';
 import '../widgets/tactile_motion.dart';
 import '../widgets/update_banner.dart';
+import '../widgets/visited_places_sheet.dart';
 
 class MapScreen extends StatefulWidget {
   const MapScreen({super.key});
@@ -54,6 +55,9 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   static const _selfPuckSourceId = 'jiromap-self-puck-src';
   static const _selfHaloLayerId = 'jiromap-self-halo-layer';
   static const _selfCoreLayerId = 'jiromap-self-core-layer';
+  static const _visitedPinsSourceId = 'jiromap-visited-pins-src';
+  static const _visitedPinsCircleLayerId = 'jiromap-visited-pins-circle-layer';
+  static const _visitedPinsLabelLayerId = 'jiromap-visited-pins-label-layer';
   static const _scratchSourceId = 'jiromap-scratch-fog-src';
   static const _scratchLayerId = 'jiromap-scratch-fog-layer';
 
@@ -84,8 +88,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   bool _styleLoaded = false;
   bool _headingLayerReady = false;
   bool _selfPuckLayerReady = false;
+  bool _visitedPinsLayerReady = false;
+  bool _capturingAutoStop = false;
   bool _scratchLayerReady = false;
-  bool _scratchModeActive = false;
+  final bool _scratchModeActive = false;
   LatLng? _userInitialLatLng;
   double _cameraBearingDeg = 0.0;
   double _currentZoom = AppConstants.defaultZoom;
@@ -308,6 +314,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     await _hangoutService.mergeRemoteCheckins(pulled.checkins);
     if (mounted) {
       setState(() {});
+      unawaited(_syncVisitedPinsLayer());
       if (_scratchModeActive) {
         unawaited(_syncScratchFogLayer());
       }
@@ -510,6 +517,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
 
     final unlocked = _scratchService.recordLocation(pos.latitude, pos.longitude);
     _evaluateHangout();
+    unawaited(_checkAutoStopCapture(pos));
 
     final controller = _mapController;
     if (controller == null || !_styleLoaded) return;
@@ -580,6 +588,102 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         _selfPuckLayerReady = true;
       } else {
         await controller.setGeoJsonSource(_selfPuckSourceId, geo);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _checkAutoStopCapture(Position pos) async {
+    final speedKmh = Formatters.toKmh(pos.speed);
+    final det = _hangoutService.evaluateAutoStop(
+      lat: pos.latitude,
+      lng: pos.longitude,
+      speedKmh: speedKmh,
+    );
+    if (det == null || _capturingAutoStop) return;
+    _capturingAutoStop = true;
+    try {
+      String spotName =
+          'Điểm dừng ${DateTime.now().hour.toString().padLeft(2, '0')}:${DateTime.now().minute.toString().padLeft(2, '0')}';
+      String category = 'spot';
+      final token = _sessionToken;
+      if (token != null && !det.isDurationUpdate) {
+        final pois = await _hangoutService.fetchNearbyPois(
+          token: token,
+          lat: det.lat,
+          lng: det.lng,
+        );
+        if (pois.isNotEmpty) {
+          spotName = pois.first.name;
+          category = pois.first.category;
+        }
+      }
+      final saved = await _hangoutService.saveCheckin(
+        placeName: spotName,
+        category: category,
+        lat: det.lat,
+        lng: det.lng,
+        withFriendName: _activeHangout?.friendName,
+        durationMinutes: det.durationMinutes,
+        isAutoCaptured: true,
+      );
+      if (!mounted) return;
+      setState(() {});
+      unawaited(_syncVisitedPinsLayer());
+      if (token != null) {
+        unawaited(_hangoutService.pushCloudSync(
+          token: token,
+          scratchCells: _scratchService.exportEncodedCells(),
+        ));
+      }
+      if (!det.isDurationUpdate && !_isInBackground) {
+        ToastService.show(
+          context,
+          message: 'Đã lưu nơi vừa ghé: ${saved.placeName}',
+          icon: Icons.place_rounded,
+        );
+      }
+    } finally {
+      _capturingAutoStop = false;
+    }
+  }
+
+  Future<void> _syncVisitedPinsLayer() async {
+    final controller = _mapController;
+    if (controller == null || !_styleLoaded) return;
+    final geo = HangoutCheckinService.buildVisitedPinsGeoJson(
+      _hangoutService.savedCheckins,
+    );
+    try {
+      if (!_visitedPinsLayerReady) {
+        await controller.addGeoJsonSource(_visitedPinsSourceId, geo);
+        await controller.addCircleLayer(
+          _visitedPinsSourceId,
+          _visitedPinsCircleLayerId,
+          CircleLayerProperties(
+            circleColor: [Expressions.get, 'color'],
+            circleRadius: 7.5,
+            circleStrokeColor: '#FFFFFF',
+            circleStrokeWidth: 2.5,
+            circlePitchAlignment: 'map',
+          ),
+        );
+        await controller.addSymbolLayer(
+          _visitedPinsSourceId,
+          _visitedPinsLabelLayerId,
+          SymbolLayerProperties(
+            textField: [Expressions.get, 'label'],
+            textFont: const ['Noto Sans Regular'],
+            textSize: 11.0,
+            textColor: _isHybridMap ? '#F8FAFC' : '#0F172A',
+            textHaloColor: _isHybridMap ? '#0F172A' : '#FFFFFF',
+            textHaloWidth: 2.0,
+            textOffset: const [0.0, 1.5],
+          ),
+          minzoom: 12.0,
+        );
+        _visitedPinsLayerReady = true;
+      } else {
+        await controller.setGeoJsonSource(_visitedPinsSourceId, geo);
       }
     } catch (_) {}
   }
@@ -1277,6 +1381,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           }
           if (mounted) {
             setState(() {});
+            unawaited(_syncVisitedPinsLayer());
             ToastService.show(
               context,
               message: 'Đã gắn địa điểm "$spotName" vào bản đồ!',
@@ -1288,17 +1393,69 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     );
   }
 
-  void _toggleScratchMode(bool active) {
-    if (_scratchModeActive == active) return;
+  void _openVisitedPlaces() {
     unawaited(HapticMotionService.instance.vibrateSheetSnap());
-    setState(() => _scratchModeActive = active);
-    unawaited(_syncScratchFogLayer());
-    if (!active && _sessionToken != null) {
-      unawaited(_hangoutService.pushCloudSync(
-        token: _sessionToken!,
-        scratchCells: _scratchService.exportEncodedCells(),
-      ));
-    }
+    unawaited(_syncVisitedPinsLayer());
+    showSpatialSheet<void>(
+      context: context,
+      builder: (_) => VisitedPlacesSheet(
+        places: _hangoutService.savedCheckins,
+        darkMode: _isHybridMap,
+        onAddPlace: _openPlaceCheckin,
+        onSelectPlace: (place) {
+          _mapController?.animateCamera(
+            CameraUpdate.newLatLngZoom(
+              LatLng(place.lat, place.lng),
+              17.2,
+            ),
+          );
+        },
+        onRenamePlace: (id, nextName) async {
+          final ok = await _hangoutService.renamePlace(id, nextName);
+          if (mounted && ok) {
+            setState(() {});
+            unawaited(_syncVisitedPinsLayer());
+            final token = _sessionToken;
+            if (token != null) {
+              unawaited(_hangoutService.pushCloudSync(
+                token: token,
+                scratchCells: _scratchService.exportEncodedCells(),
+              ));
+            }
+          }
+          return ok;
+        },
+        onDeletePlace: (id) async {
+          final ok = await _hangoutService.deletePlace(id);
+          if (mounted && ok) {
+            setState(() {});
+            unawaited(_syncVisitedPinsLayer());
+            final token = _sessionToken;
+            if (token != null) {
+              unawaited(_hangoutService.pushCloudSync(
+                token: token,
+                scratchCells: _scratchService.exportEncodedCells(),
+              ));
+            }
+          }
+          return ok;
+        },
+        onClearAll: () async {
+          await _hangoutService.clearAll();
+          if (mounted) {
+            setState(() {});
+            unawaited(_syncVisitedPinsLayer());
+            final token = _sessionToken;
+            if (token != null) {
+              unawaited(_hangoutService.pushCloudSync(
+                token: token,
+                scratchCells: _scratchService.exportEncodedCells(),
+              ));
+            }
+          }
+        },
+      ),
+    );
   }
 
   void _toggleMapLayer() {
@@ -1311,6 +1468,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       _styleLoaded = false;
       _headingLayerReady = false;
       _selfPuckLayerReady = false;
+      _visitedPinsLayerReady = false;
       _scratchLayerReady = false;
     });
     _markerService.reset();
@@ -1656,8 +1814,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                 _styleLoaded = true;
                 _headingLayerReady = false;
                 _selfPuckLayerReady = false;
+                _visitedPinsLayerReady = false;
                 _scratchLayerReady = false;
                 unawaited(_hideIosMapOrnaments());
+                unawaited(_syncVisitedPinsLayer());
                 final position = _myCurrentPosition;
                 if (position != null) {
                   _applyUserPosition(position, center: true);
@@ -1796,25 +1956,12 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                           return JiroBottomActions(
                             darkMode: darkHud,
                             unreadChats: ChatHistoryService.instance.totalUnread,
-                            onPlaces: () => _toggleScratchMode(true),
+                            onPlaces: _openVisitedPlaces,
                             onChat: () => _openChat(),
                             onFriends: _openFriends,
                           );
                         },
                       ),
-                    ),
-                  ),
-
-                if (_scratchModeActive)
-                  Positioned.fill(
-                    child: ScratchMapHud(
-                      stats: _scratchService.computeStats(
-                        centerLat: _myCurrentPosition?.latitude,
-                      ),
-                      profile: _myProfile,
-                      userId: _config.myId,
-                      onClose: () => _toggleScratchMode(false),
-                      onRecenter: _recenterOnUser,
                     ),
                   ),
               ],

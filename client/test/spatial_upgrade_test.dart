@@ -16,6 +16,7 @@ import 'package:client/ui/screens/startup_screen.dart';
 import 'package:client/ui/widgets/jiro_top_bar.dart';
 import 'package:client/ui/widgets/settings_dialog.dart';
 import 'package:client/ui/widgets/tactile_motion.dart';
+import 'package:client/ui/widgets/visited_places_sheet.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -335,5 +336,166 @@ void main() {
     await tester.tap(find.text('Đang đi học'));
     await tester.pump(const Duration(milliseconds: 200));
     expect(savedProfile?.statusText, 'Đang đi học');
+  });
+
+  test('HangoutCheckinService auto-stop dwell capture, revisit merge, CRUD, and GeoJSON',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final service = HangoutCheckinService();
+    await service.initialize();
+
+    final t0 = DateTime(2026, 12, 6, 9, 0);
+    // Initial sample starts stationary anchor (< 3 min -> null)
+    expect(
+      service.evaluateAutoStop(
+        lat: 10.7769,
+        lng: 106.7009,
+        speedKmh: 0.5,
+        now: t0,
+      ),
+      isNull,
+    );
+
+    // Moving >= 4 km/h resets anchor
+    expect(
+      service.evaluateAutoStop(
+        lat: 10.7769,
+        lng: 106.7009,
+        speedKmh: 12.0,
+        now: t0.add(const Duration(minutes: 2)),
+      ),
+      isNull,
+    );
+
+    // Re-anchor at t1
+    final t1 = t0.add(const Duration(minutes: 3));
+    expect(
+      service.evaluateAutoStop(
+        lat: 10.7775,
+        lng: 106.7012,
+        speedKmh: 0.2,
+        now: t1,
+      ),
+      isNull,
+    );
+
+    // Stay >= 3 minutes within 35m triggers auto-capture
+    final detected = service.evaluateAutoStop(
+      lat: 10.77755,
+      lng: 106.70125,
+      speedKmh: 0.3,
+      now: t1.add(const Duration(minutes: 3)),
+    );
+    expect(detected, isNotNull);
+    expect(detected!.isDurationUpdate, isFalse);
+    expect(detected.durationMinutes, greaterThanOrEqualTo(3));
+
+    final first = await service.saveCheckin(
+      placeName: 'Highlands Coffee',
+      category: 'cafe',
+      lat: detected.lat,
+      lng: detected.lng,
+      durationMinutes: detected.durationMinutes,
+      isAutoCaptured: true,
+      visitedAt: t1.add(const Duration(minutes: 3)),
+    );
+    expect(first.visitCount, 1);
+
+    // Revisit within 60m after 30m cooldown merges and increments visitCount
+    final merged = await service.saveCheckin(
+      placeName: 'Highlands Coffee',
+      category: 'cafe',
+      lat: detected.lat + 0.0001,
+      lng: detected.lng + 0.0001,
+      durationMinutes: 15,
+      isAutoCaptured: true,
+      visitedAt: t1.add(const Duration(minutes: 45)),
+    );
+    expect(merged.id, first.id);
+    expect(merged.visitCount, 2);
+    expect(service.savedCheckins, hasLength(1));
+
+    // Rename, GeoJSON export, delete, clearAll
+    expect(await service.renamePlace(first.id, 'Highlands Nhà Thờ'), isTrue);
+    expect(service.savedCheckins.first.placeName, 'Highlands Nhà Thờ');
+
+    final geo = HangoutCheckinService.buildVisitedPinsGeoJson(
+      service.savedCheckins,
+    );
+    expect(geo['type'], 'FeatureCollection');
+    final features = geo['features'] as List<dynamic>;
+    expect(features, hasLength(1));
+    final props = (features.first as Map<String, dynamic>)['properties']
+        as Map<String, dynamic>;
+    expect(props['label'], 'Highlands Nhà Thờ (2×)');
+
+    expect(await service.deletePlace(first.id), isTrue);
+    expect(service.savedCheckins, isEmpty);
+    await service.saveCheckin(
+      placeName: 'Quán Trà Đá',
+      category: 'food',
+      lat: 10.78,
+      lng: 106.71,
+    );
+    expect(service.savedCheckins, hasLength(1));
+    await service.clearAll();
+    expect(service.savedCheckins, isEmpty);
+  });
+
+  testWidgets('VisitedPlacesSheet renders places, filters, and triggers selection',
+      (tester) async {
+    SavedPlaceCheckin? selected;
+    final places = [
+      SavedPlaceCheckin(
+        id: 'p1',
+        placeName: 'Phúc Long Center',
+        category: 'cafe',
+        lat: 10.77,
+        lng: 106.70,
+        visitCount: 3,
+        durationMinutes: 25,
+        isAutoCaptured: true,
+        createdAt: DateTime.now(),
+      ),
+      SavedPlaceCheckin(
+        id: 'p2',
+        placeName: 'Khu Ẩm Thực Đêm',
+        category: 'food',
+        withFriendName: 'Minh',
+        lat: 10.78,
+        lng: 106.71,
+        durationMinutes: 10,
+        visitCount: 1,
+        createdAt: DateTime.now().subtract(const Duration(days: 2)),
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: VisitedPlacesSheet(
+            places: places,
+            onAddPlace: () {},
+            onSelectPlace: (p) => selected = p,
+            onRenamePlace: (_, __) async => true,
+            onDeletePlace: (_) async => true,
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.text('Địa điểm đã đi qua'), findsOneWidget);
+    expect(find.text('Phúc Long Center'), findsOneWidget);
+    expect(find.text('Khu Ẩm Thực Đêm'), findsOneWidget);
+
+    await tester.tap(find.text('Cùng bạn'));
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(find.text('Khu Ẩm Thực Đêm'), findsOneWidget);
+    expect(find.text('Phúc Long Center'), findsNothing);
+
+    await tester.tap(find.text('Khu Ẩm Thực Đêm'));
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(selected?.id, 'p2');
   });
 }
