@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import '../models/telemetry_data.dart';
+import 'hangout_checkin_service.dart';
 
 class IncomingChatMessage {
   final String fromUserId;
@@ -49,11 +50,27 @@ class IncomingProfileUpdate {
   final String userId;
   final String? nickname;
   final int avatarColor;
+  final String? avatarPhoto;
+  final String? statusText;
+  final bool hasPhotoField;
 
   const IncomingProfileUpdate({
     required this.userId,
     this.nickname,
     this.avatarColor = 0,
+    this.avatarPhoto,
+    this.statusText,
+    this.hasPhotoField = false,
+  });
+}
+
+class IncomingSharedCheckin {
+  final String fromUserId;
+  final SavedPlaceCheckin checkin;
+
+  const IncomingSharedCheckin({
+    required this.fromUserId,
+    required this.checkin,
   });
 }
 
@@ -76,6 +93,7 @@ class WebSocketService {
     Function(IncomingFriendEvent event)? onFriendEvent,
     Function(IncomingNudgeEvent event)? onNudge,
     Function(IncomingProfileUpdate profile)? onFriendProfile,
+    Function(IncomingSharedCheckin shared)? onSharedCheckin,
   }) {
     disconnect();
     final generation = ++_connectionGeneration;
@@ -156,11 +174,28 @@ class WebSocketService {
             } else if (data['type'] == 'friend_profile' &&
                 onFriendProfile != null) {
               final rawName = data['nickname']?.toString().trim();
+              final hasPhotoField = data is Map && data.containsKey('avatarPhoto');
+              final rawPhoto = data['avatarPhoto']?.toString().trim();
+              final rawStatus = data['statusText']?.toString().trim();
               onFriendProfile(IncomingProfileUpdate(
                 userId: data['userId']?.toString() ?? '',
                 nickname:
                     (rawName != null && rawName.isNotEmpty) ? rawName : null,
                 avatarColor: (data['avatarColor'] as num?)?.toInt() ?? 0,
+                avatarPhoto:
+                    (rawPhoto != null && rawPhoto.isNotEmpty) ? rawPhoto : null,
+                statusText: (rawStatus != null && rawStatus.isNotEmpty)
+                    ? rawStatus
+                    : null,
+                hasPhotoField: hasPhotoField,
+              ));
+            } else if (data['type'] == 'shared_checkin' &&
+                onSharedCheckin != null &&
+                data['checkin'] is Map<String, dynamic>) {
+              onSharedCheckin(IncomingSharedCheckin(
+                fromUserId: data['fromUserId']?.toString() ?? '',
+                checkin: SavedPlaceCheckin.fromJson(
+                    data['checkin'] as Map<String, dynamic>),
               ));
             }
           } catch (_) {}
@@ -176,6 +211,7 @@ class WebSocketService {
           onFriendEvent,
           onNudge,
           onFriendProfile,
+          onSharedCheckin,
         ),
         onDone: () => _handleDisconnect(
           generation,
@@ -188,6 +224,7 @@ class WebSocketService {
           onFriendEvent,
           onNudge,
           onFriendProfile,
+          onSharedCheckin,
         ),
       );
     } catch (_) {
@@ -202,6 +239,7 @@ class WebSocketService {
         onFriendEvent,
         onNudge,
         onFriendProfile,
+        onSharedCheckin,
       );
     }
   }
@@ -277,6 +315,7 @@ class WebSocketService {
     Function(IncomingFriendEvent)? onFriendEvent,
     Function(IncomingNudgeEvent)? onNudge,
     Function(IncomingProfileUpdate)? onFriendProfile,
+    Function(IncomingSharedCheckin)? onSharedCheckin,
   ) {
     if (_manualDisconnect || generation != _connectionGeneration) return;
     _isConnected = false;
@@ -294,6 +333,7 @@ class WebSocketService {
         onFriendEvent: onFriendEvent,
         onNudge: onNudge,
         onFriendProfile: onFriendProfile,
+        onSharedCheckin: onSharedCheckin,
       );
     });
   }

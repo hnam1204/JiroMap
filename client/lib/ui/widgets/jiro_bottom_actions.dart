@@ -8,6 +8,7 @@ class JiroBottomActions extends StatelessWidget {
   final VoidCallback onChat;
   final VoidCallback onFriends;
   final bool darkMode;
+  final int unreadChats;
 
   const JiroBottomActions({
     super.key,
@@ -15,6 +16,7 @@ class JiroBottomActions extends StatelessWidget {
     required this.onChat,
     required this.onFriends,
     this.darkMode = false,
+    this.unreadChats = 0,
   });
 
   @override
@@ -64,33 +66,65 @@ class JiroBottomActions extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(
-                      width: 62,
-                      height: 62,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF38BDF8), Color(0xFF2563EB)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.72),
-                          width: 2.0,
-                        ),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x552563EB),
-                            blurRadius: 18,
-                            offset: Offset(0, 6),
+                    Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Container(
+                          width: 62,
+                          height: 62,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFF38BDF8), Color(0xFF2563EB)],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.72),
+                              width: 2.0,
+                            ),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x552563EB),
+                                blurRadius: 18,
+                                offset: Offset(0, 6),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                      child: const Icon(
-                        Icons.chat_bubble_outline_rounded,
-                        color: Colors.white,
-                        size: 27,
-                      ),
+                          child: const Icon(
+                            Icons.chat_bubble_outline_rounded,
+                            color: Colors.white,
+                            size: 27,
+                          ),
+                        ),
+                        if (unreadChats > 0)
+                          Positioned(
+                            right: -2,
+                            top: -2,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
+                              constraints: const BoxConstraints(
+                                  minWidth: 18, minHeight: 18),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF43F5E),
+                                borderRadius: BorderRadius.circular(10),
+                                border:
+                                    Border.all(color: Colors.white, width: 1.6),
+                              ),
+                              child: Center(
+                                child: Text(
+                                  unreadChats > 9 ? '9+' : '$unreadChats',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 3),
                     Text(

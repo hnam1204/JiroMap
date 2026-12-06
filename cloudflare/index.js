@@ -123,6 +123,140 @@ function sanitizeAvatarColor(raw) {
   return Number.isInteger(n) && n >= 0 && n <= 4 ? n : 0;
 }
 
+const AVATAR_DATA_URL_RE = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]{16,32768}$/;
+
+function sanitizeAvatarPhoto(raw) {
+  if (raw === null || raw === '') return null;
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!AVATAR_DATA_URL_RE.test(trimmed)) return undefined;
+  return trimmed;
+}
+
+function haversineMeters(lat1, lng1, lat2, lng2) {
+  const R = 6371000;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return Math.round(2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
+function classifyOsmTag(tags = {}) {
+  const amenity = (tags.amenity || tags.shop || tags.leisure || '').toLowerCase();
+  if (['cafe', 'coffee_shop', 'tea', 'bubble_tea'].includes(amenity)) return 'cafe';
+  if (['restaurant', 'fast_food', 'food_court', 'street_vendor', 'bakery'].includes(amenity)) return 'food';
+  if (['school', 'university', 'college', 'library'].includes(amenity)) return 'campus';
+  if (['park', 'cinema', 'mall', 'playground', 'karaoke'].includes(amenity)) return 'hangout';
+  return 'spot';
+}
+
+async function fetchNearbyPois(lat, lng, fallbackCity) {
+  const results = [];
+  const seen = new Set();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 3200);
+  try {
+    const query = `[out:json][timeout:3];(node["name"](around:350,${lat},${lng});way["name"]["amenity"](around:350,${lat},${lng}););out center 12;`;
+    const [overpassRes, nomRes] = await Promise.allSettled([
+      fetch('https://overpass-api.de/api/interpreter', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'User-Agent': 'JiroMap/1.0 (contact@jiromap.app)',
+        },
+        body: `data=${encodeURIComponent(query)}`,
+        signal: ctrl.signal,
+      }),
+      fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&accept-language=vi`, {
+        headers: { 'User-Agent': 'JiroMap/1.0 (contact@jiromap.app)' },
+        signal: ctrl.signal,
+      }),
+    ]);
+
+    if (overpassRes.status === 'fulfilled' && overpassRes.value.ok) {
+      const data = await overpassRes.value.json();
+      for (const el of (data.elements || [])) {
+        const name = (el.tags?.name || '').trim();
+        const eLat = el.lat ?? el.center?.lat;
+        const eLng = el.lon ?? el.center?.lon;
+        if (!name || !Number.isFinite(eLat) || !Number.isFinite(eLng)) continue;
+        const key = name.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        results.push({
+          name,
+          category: classifyOsmTag(el.tags),
+          distanceMeters: haversineMeters(lat, lng, eLat, eLng),
+          lat: eLat,
+          lng: eLng,
+          subtitle: el.tags?.['addr:street'] || el.tags?.amenity || fallbackCity || 'Gần bạn',
+        });
+      }
+    }
+
+    if (nomRes.status === 'fulfilled' && nomRes.value.ok) {
+      const nom = await nomRes.value.json();
+      const area = (nom.name || nom.address?.road || nom.address?.suburb || '').trim();
+      if (area && !seen.has(area.toLowerCase())) {
+        results.push({
+          name: area,
+          category: 'spot',
+          distanceMeters: 0,
+          lat,
+          lng,
+          subtitle: nom.address?.city_district || nom.address?.county || fallbackCity || 'Vị trí hiện tại',
+        });
+      }
+    }
+  } catch (_) {
+  } finally {
+    clearTimeout(timer);
+  }
+
+  results.sort((a, b) => a.distanceMeters - b.distanceMeters);
+  if (results.length === 0 && fallbackCity) {
+    results.push({
+      name: `Khu vực ${fallbackCity}`,
+      category: 'spot',
+      distanceMeters: 0,
+      lat,
+      lng,
+      subtitle: 'Vị trí hiện tại',
+    });
+  }
+  return results.slice(0, 8);
+}
+
+function sanitizeStatusText(raw) {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.trim().replace(/\s+/g, ' ').slice(0, 24);
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+async function readProfileViews(env, userId) {
+  const stored = await kvGetJson(env, `views:${userId}`);
+  return Number(stored?.count) || 0;
+}
+
+async function recordProfileView(env, viewerId, targetId) {
+  if (!isUserId(viewerId) || !isUserId(targetId) || viewerId === targetId) return null;
+  const stored = (await kvGetJson(env, `views:${targetId}`)) || { count: 0, viewers: {} };
+  const viewers = typeof stored.viewers === 'object' && stored.viewers ? stored.viewers : {};
+  const lastView = Number(viewers[viewerId]) || 0;
+  const now = Date.now();
+  // Count at most once per 12h per viewer so opening the card repeatedly doesn't inflate views.
+  if (now - lastView < 12 * 60 * 60 * 1000) {
+    return Number(stored.count) || 0;
+  }
+  const nextCount = (Number(stored.count) || 0) + 1;
+  viewers[viewerId] = now;
+  const trimmedViewers = Object.fromEntries(Object.entries(viewers).slice(-100));
+  await kvPutJson(env, `views:${targetId}`, { count: nextCount, viewers: trimmedViewers });
+  return nextCount;
+}
+
 async function readProfile(env, userId) {
   const cached = profileMemStore.get(userId);
   if (cached) return cached;
@@ -130,15 +264,22 @@ async function readProfile(env, userId) {
   const normalized = {
     nickname: sanitizeNickname(stored?.nickname),
     avatarColor: sanitizeAvatarColor(stored?.avatarColor),
+    avatarPhoto: sanitizeAvatarPhoto(stored?.avatarPhoto) ?? null,
+    statusText: sanitizeStatusText(stored?.statusText),
+    updatedAt: Number(stored?.updatedAt) || 0,
   };
   profileMemStore.set(userId, normalized);
   return normalized;
 }
 
-async function saveProfile(env, userId, { nickname, avatarColor }) {
+async function saveProfile(env, userId, { nickname, avatarColor, avatarPhoto, statusText }) {
+  const existing = await readProfile(env, userId);
+  const sanitizedPhoto = sanitizeAvatarPhoto(avatarPhoto);
   const next = {
-    nickname: sanitizeNickname(nickname),
-    avatarColor: sanitizeAvatarColor(avatarColor),
+    nickname: nickname !== undefined ? sanitizeNickname(nickname) : existing.nickname,
+    avatarColor: avatarColor !== undefined ? sanitizeAvatarColor(avatarColor) : existing.avatarColor,
+    avatarPhoto: sanitizedPhoto === undefined ? existing.avatarPhoto : sanitizedPhoto,
+    statusText: statusText !== undefined ? sanitizeStatusText(statusText) : existing.statusText,
     updatedAt: Date.now(),
   };
   profileMemStore.set(userId, next);
@@ -149,6 +290,8 @@ async function saveProfile(env, userId, { nickname, avatarColor }) {
       ...existingTelemetry,
       nickname: next.nickname,
       avatarColor: next.avatarColor,
+      statusText: next.statusText,
+      avatarVersion: next.updatedAt,
     });
   }
   return next;
@@ -280,6 +423,8 @@ export default {
         const profile = await saveProfile(env, session.sub, {
           nickname: body.nickname,
           avatarColor: body.avatarColor,
+          avatarPhoto: body.avatarPhoto,
+          statusText: body.statusText,
         });
         const friendIds = await readFriends(env, session.sub);
         const frame = JSON.stringify({
@@ -287,6 +432,9 @@ export default {
           userId: session.sub,
           nickname: profile.nickname,
           avatarColor: profile.avatarColor,
+          avatarPhoto: profile.avatarPhoto,
+          statusText: profile.statusText,
+          avatarVersion: profile.updatedAt,
         });
         for (const fid of friendIds) {
           const peerWs = clients.get(fid);
@@ -299,6 +447,9 @@ export default {
           userId: session.sub,
           nickname: profile.nickname,
           avatarColor: profile.avatarColor,
+          avatarPhoto: profile.avatarPhoto,
+          statusText: profile.statusText,
+          avatarVersion: profile.updatedAt,
         }), {
           headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
         });
@@ -340,6 +491,7 @@ export default {
           userId: session.sub,
           nickname: profile.nickname,
           avatarColor: profile.avatarColor,
+          statusText: profile.statusText,
           lat,
           lng,
           speed,
@@ -383,13 +535,17 @@ export default {
           });
         }
         const code = await getOrCreateInvite(env, session.sub, Boolean(body.regenerate));
-        const friends = await readFriends(env, session.sub);
+        const [friends, profileViews] = await Promise.all([
+          readFriends(env, session.sub),
+          readProfileViews(env, session.sub),
+        ]);
         const origin = url.origin;
         return new Response(JSON.stringify({
           code,
           inviteUrl: `${origin}/add/${code}`,
           deepLink: `jiromap://add/${code}`,
           friends,
+          profileViews,
         }), {
           headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
         });
@@ -467,6 +623,8 @@ export default {
           friendId: ownerUserId,
           friendNickname: ownerProfile.nickname,
           friendAvatarColor: ownerProfile.avatarColor,
+          friendAvatarPhoto: ownerProfile.avatarPhoto,
+          friendStatusText: ownerProfile.statusText,
           friends: friendsA,
           friendTelemetry: ownerTelemetry || null,
         }), {
@@ -497,6 +655,9 @@ export default {
             userId: id,
             nickname: p.nickname,
             avatarColor: p.avatarColor,
+            avatarPhoto: p.avatarPhoto,
+            statusText: p.statusText,
+            avatarVersion: p.updatedAt,
             online: clients.has(id),
             telemetry: telemetryStore.get(id) || null,
           };
@@ -690,6 +851,7 @@ export default {
               userId: currentUserId,
               nickname: senderProfile.nickname,
               avatarColor: senderProfile.avatarColor,
+              statusText: senderProfile.statusText,
               lat, lng, speed, heading, battery,
               timestamp: Date.now(),
             };
@@ -778,6 +940,306 @@ export default {
       });
 
       return new Response(null, { status: 101, webSocket: client });
+    }
+
+    if (request.method === 'GET' && url.pathname.startsWith('/api/avatar/')) {
+      const targetId = url.pathname.slice('/api/avatar/'.length);
+      if (!isUserId(targetId)) return new Response('Bad id', { status: 400 });
+      const prof = await readProfile(env, targetId);
+      if (!prof.avatarPhoto) return new Response('Not found', { status: 404 });
+      const m = prof.avatarPhoto.match(/^data:(image\/[a-z]+);base64,(.+)$/);
+      if (!m) return new Response('Invalid image', { status: 500 });
+      const binStr = atob(m[2]);
+      const bytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+      return new Response(bytes, {
+        headers: {
+          'Content-Type': m[1],
+          'Cache-Control': 'public, max-age=300',
+          'Access-Control-Allow-Origin': '*',
+        },
+      });
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/poi/nearby') {
+      try {
+        const body = await request.json();
+        const session = await verifySession(body.token, env.JIROMAP_SESSION_SECRET);
+        if (!session) {
+          return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+            status: 401,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+        const lat = Number(body.lat);
+        const lng = Number(body.lng);
+        if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+          return new Response(JSON.stringify({ error: 'Invalid coordinates' }), {
+            status: 400,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+        const pois = await fetchNearbyPois(lat, lng, request.cf?.city || '');
+        return new Response(JSON.stringify({ pois }), {
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: err.message }), {
+          status: 400,
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      }
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/profile/view') {
+      try {
+        const body = await request.json();
+        const session = await verifySession(body.token, env.JIROMAP_SESSION_SECRET);
+        if (!session) {
+          return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+            status: 401,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+        const count = await recordProfileView(env, session.sub, body.targetId);
+        return new Response(JSON.stringify({ ok: count !== null, count: count ?? 0 }), {
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: err.message }), {
+          status: 400,
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      }
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/friends/suggestions') {
+      try {
+        const body = await request.json();
+        const session = await verifySession(body.token, env.JIROMAP_SESSION_SECRET);
+        if (!session) {
+          return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+            status: 401,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+        const myFriends = await readFriends(env, session.sub);
+        const myFriendSet = new Set([session.sub, ...myFriends]);
+        const mutualCounts = new Map();
+        await Promise.all(myFriends.slice(0, 20).map(async (fid) => {
+          const secondDegree = await readFriends(env, fid);
+          for (const candidateId of secondDegree) {
+            if (!myFriendSet.has(candidateId)) {
+              mutualCounts.set(candidateId, (mutualCounts.get(candidateId) || 0) + 1);
+            }
+          }
+        }));
+        const ranked = Array.from(mutualCounts.entries())
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 8);
+        const suggestions = await Promise.all(ranked.map(async ([uid, mutualCount]) => {
+          const p = await readProfile(env, uid);
+          return {
+            userId: uid,
+            nickname: p.nickname,
+            avatarColor: p.avatarColor,
+            avatarPhoto: p.avatarPhoto,
+            statusText: p.statusText,
+            mutualCount,
+          };
+        }));
+        return new Response(JSON.stringify({ suggestions }), {
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: err.message }), {
+          status: 400,
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      }
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/friends/connect-suggestion') {
+      try {
+        const body = await request.json();
+        const session = await verifySession(body.token, env.JIROMAP_SESSION_SECRET);
+        if (!session) {
+          return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+            status: 401,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+        const targetId = body.targetId;
+        if (!isUserId(targetId) || targetId === session.sub) {
+          return new Response(JSON.stringify({ error: 'Invalid targetId' }), {
+            status: 400,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+        const [myFriends, targetFriends] = await Promise.all([
+          readFriends(env, session.sub),
+          readFriends(env, targetId),
+        ]);
+        const targetSet = new Set(targetFriends);
+        const hasMutual = myFriends.some((fid) => targetSet.has(fid));
+        if (!hasMutual) {
+          return new Response(JSON.stringify({ error: 'Cần có ít nhất 1 bạn chung hoặc dùng mã QR/link mời' }), {
+            status: 403,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+        const { friendsA } = await linkMutualFriends(env, session.sub, targetId);
+        const [callerProfile, targetProfile] = await Promise.all([
+          readProfile(env, session.sub),
+          readProfile(env, targetId),
+        ]);
+        const targetWs = clients.get(targetId);
+        if (targetWs) {
+          try {
+            targetWs.send(JSON.stringify({
+              type: 'friend_accepted',
+              fromUserId: session.sub,
+              displayName: callerProfile.nickname || session.sub,
+              timestamp: Date.now(),
+            }));
+          } catch (_) {}
+        }
+        return new Response(JSON.stringify({
+          ok: true,
+          friendId: targetId,
+          friendNickname: targetProfile.nickname,
+          friendAvatarColor: targetProfile.avatarColor,
+          friendAvatarPhoto: targetProfile.avatarPhoto,
+          friendStatusText: targetProfile.statusText,
+          friends: friendsA,
+          friendTelemetry: telemetryStore.get(targetId) || null,
+        }), {
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: err.message }), {
+          status: 400,
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      }
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/checkins/share') {
+      try {
+        const body = await request.json();
+        const session = await verifySession(body.token, env.JIROMAP_SESSION_SECRET);
+        if (!session) {
+          return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+            status: 401,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+        const targetId = body.withFriendId;
+        const checkin = body.checkin;
+        if (!isUserId(targetId) || !checkin || typeof checkin !== 'object') {
+          return new Response(JSON.stringify({ error: 'Invalid payload' }), {
+            status: 400,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+        const friends = await readFriends(env, session.sub);
+        if (!friends.includes(targetId)) {
+          return new Response(JSON.stringify({ error: 'Not mutual friends' }), {
+            status: 403,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+        const senderProfile = await readProfile(env, session.sub);
+        const sharedEntry = {
+          id: String(checkin.id || `shr_${Date.now()}`).slice(0, 64),
+          placeName: String(checkin.placeName || 'Địa điểm chung').slice(0, 80),
+          category: String(checkin.category || 'spot').slice(0, 24),
+          withFriendName: senderProfile.nickname || session.sub,
+          lat: Number(checkin.lat) || 0,
+          lng: Number(checkin.lng) || 0,
+          durationMinutes: Number(checkin.durationMinutes) || 0,
+          createdAt: Number(checkin.createdAt) || Date.now(),
+        };
+        const existingSync = (await kvGetJson(env, `sync:${targetId}`)) || { scratchCells: [], checkins: [], updatedAt: 0 };
+        const prevCheckins = Array.isArray(existingSync.checkins) ? existingSync.checkins : [];
+        const deduped = [sharedEntry, ...prevCheckins.filter((c) => c.id !== sharedEntry.id)].slice(0, 80);
+        await kvPutJson(env, `sync:${targetId}`, {
+          scratchCells: Array.isArray(existingSync.scratchCells) ? existingSync.scratchCells : [],
+          checkins: deduped,
+          updatedAt: Date.now(),
+        });
+        const targetWs = clients.get(targetId);
+        if (targetWs) {
+          try {
+            targetWs.send(JSON.stringify({
+              type: 'shared_checkin',
+              fromUserId: session.sub,
+              checkin: sharedEntry,
+            }));
+          } catch (_) {}
+        }
+        return new Response(JSON.stringify({ ok: true }), {
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: err.message }), {
+          status: 400,
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      }
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/sync/push') {
+      try {
+        const body = await request.json();
+        const session = await verifySession(body.token, env.JIROMAP_SESSION_SECRET);
+        if (!session) {
+          return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+            status: 401,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+        const scratchCells = Array.isArray(body.scratchCells)
+          ? body.scratchCells.map(String).filter((s) => /^-?\d+:-?\d+$/.test(s)).slice(0, 12000)
+          : [];
+        const checkins = Array.isArray(body.checkins) ? body.checkins.slice(0, 80) : [];
+        const snapshot = {
+          scratchCells,
+          checkins,
+          updatedAt: Date.now(),
+        };
+        await kvPutJson(env, `sync:${session.sub}`, snapshot);
+        return new Response(JSON.stringify({ ok: true, updatedAt: snapshot.updatedAt }), {
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: err.message }), {
+          status: 400,
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      }
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/sync/pull') {
+      try {
+        const body = await request.json();
+        const session = await verifySession(body.token, env.JIROMAP_SESSION_SECRET);
+        if (!session) {
+          return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+            status: 401,
+            headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+        const stored = await kvGetJson(env, `sync:${session.sub}`);
+        return new Response(JSON.stringify(stored || { scratchCells: [], checkins: [], updatedAt: 0 }), {
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: err.message }), {
+          status: 400,
+          headers: { ...jsonHeaders, 'Access-Control-Allow-Origin': '*' },
+        });
+      }
     }
 
     // ========================================================

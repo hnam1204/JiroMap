@@ -6,7 +6,8 @@ import '../../models/app_update_info.dart';
 class UpdateBanner extends StatefulWidget {
   final AppUpdateSnapshot snapshot;
   final Future<void> Function() onApplyOta;
-  final Future<void> Function(AppUpdateInfo update) onOpenBinary;
+  final Future<bool> Function(AppUpdateInfo update,
+      {ValueChanged<double>? onProgress}) onOpenBinary;
   final VoidCallback onDismiss;
 
   const UpdateBanner({
@@ -24,6 +25,7 @@ class UpdateBanner extends StatefulWidget {
 class _UpdateBannerState extends State<UpdateBanner>
     with SingleTickerProviderStateMixin {
   bool _isDownloading = false;
+  double? _binaryProgress;
   String? _errorText;
   late final AnimationController _entryController;
   late final Animation<double> _fadeAnimation;
@@ -67,6 +69,34 @@ class _UpdateBannerState extends State<UpdateBanner>
       }
     } finally {
       if (mounted) setState(() => _isDownloading = false);
+    }
+  }
+
+  Future<void> _handleBinaryUpdate(AppUpdateInfo update) async {
+    if (_isDownloading) return;
+    setState(() {
+      _isDownloading = true;
+      _binaryProgress = 0.0;
+      _errorText = null;
+    });
+    try {
+      await widget.onOpenBinary(
+        update,
+        onProgress: (p) {
+          if (mounted) setState(() => _binaryProgress = p);
+        },
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => _errorText = 'Không thể tải bản cài đặt: $e');
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isDownloading = false;
+          _binaryProgress = null;
+        });
+      }
     }
   }
 
@@ -125,6 +155,9 @@ class _UpdateBannerState extends State<UpdateBanner>
                     ? Padding(
                         padding: const EdgeInsets.all(8),
                         child: CircularProgressIndicator(
+                          value: _binaryProgress != null && _binaryProgress! > 0
+                              ? _binaryProgress
+                              : null,
                           strokeWidth: 2.2,
                           color: accentColor,
                         ),
@@ -140,7 +173,11 @@ class _UpdateBannerState extends State<UpdateBanner>
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  _isDownloading ? 'Đang tải bản cập nhật trong app...' : title,
+                  _isDownloading
+                      ? (_binaryProgress != null && _binaryProgress! > 0
+                          ? 'Đang tải bản cập nhật ${(_binaryProgress! * 100).toInt()}%...'
+                          : 'Đang tải bản cập nhật trong app...')
+                      : title,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -156,7 +193,7 @@ class _UpdateBannerState extends State<UpdateBanner>
                 ElevatedButton(
                   onPressed: isOta
                       ? _handleOtaUpdate
-                      : () => widget.onOpenBinary(binary!),
+                      : () => _handleBinaryUpdate(binary!),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: accentColor,
                     foregroundColor: Colors.white,

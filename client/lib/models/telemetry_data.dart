@@ -2,6 +2,7 @@ class TelemetryData {
   final String userId;
   final String? nickname;
   final int avatarColor;
+  final String? statusText;
   final double lat;
   final double lng;
   final double speed;
@@ -13,6 +14,7 @@ class TelemetryData {
     required this.userId,
     this.nickname,
     this.avatarColor = 0,
+    this.statusText,
     required this.lat,
     required this.lng,
     required this.speed,
@@ -26,11 +28,16 @@ class TelemetryData {
     return clean.isNotEmpty ? clean : userId;
   }
 
-  TelemetryData copyWithProfile({String? nickname, int? avatarColor}) {
+  TelemetryData copyWithProfile({
+    String? nickname,
+    int? avatarColor,
+    String? statusText,
+  }) {
     return TelemetryData(
       userId: userId,
       nickname: nickname,
       avatarColor: avatarColor ?? this.avatarColor,
+      statusText: statusText,
       lat: lat,
       lng: lng,
       speed: speed,
@@ -42,10 +49,13 @@ class TelemetryData {
 
   factory TelemetryData.fromJson(Map<String, dynamic> json) {
     final rawName = json['nickname']?.toString().trim();
+    final rawStatus = json['statusText']?.toString().trim();
     return TelemetryData(
       userId: json['userId']?.toString() ?? '',
       nickname: (rawName != null && rawName.isNotEmpty) ? rawName : null,
       avatarColor: (json['avatarColor'] as num?)?.toInt() ?? 0,
+      statusText:
+          (rawStatus != null && rawStatus.isNotEmpty) ? rawStatus : null,
       lat: (json['lat'] as num?)?.toDouble() ?? 0.0,
       lng: (json['lng'] as num?)?.toDouble() ?? 0.0,
       speed: (json['speed'] as num?)?.toDouble() ?? 0.0,

@@ -3,11 +3,12 @@ import '../../core/constants/app_colors.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/telemetry_data.dart';
-import '../../models/user_profile.dart';
+import 'avatar_badge.dart';
 import 'tactile_motion.dart';
 
 class FriendStatusCard extends StatelessWidget {
   final TelemetryData data;
+  final String? avatarPhoto;
   final VoidCallback onTap;
   final VoidCallback? onNudge;
   final bool darkMode;
@@ -15,6 +16,7 @@ class FriendStatusCard extends StatelessWidget {
   const FriendStatusCard({
     super.key,
     required this.data,
+    this.avatarPhoto,
     required this.onTap,
     this.onNudge,
     this.darkMode = false,
@@ -23,8 +25,6 @@ class FriendStatusCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isMoving = data.speed >= 10.0;
-    final initials = UserProfile.initialsFrom(data.nickname);
-    final gradColors = AvatarPalette.colorsFor(data.avatarColor);
 
     return GlassSurface(
       borderRadius: const BorderRadius.all(Radius.circular(22)),
@@ -45,32 +45,12 @@ class FriendStatusCard extends StatelessWidget {
                     size: 38,
                     color:
                         isMoving ? AppColors.accentBlue : AppColors.emeraldPulse,
-                    child: Container(
-                      width: 30,
-                      height: 30,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: LinearGradient(
-                          colors: gradColors,
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                      ),
-                      child: Center(
-                        child: initials != null
-                            ? Text(
-                                initials,
-                                style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 11),
-                              )
-                            : const Icon(
-                                Icons.person_rounded,
-                                color: Colors.white,
-                                size: 16,
-                              ),
-                      ),
+                    child: JiroAvatarBadge(
+                      nickname: data.nickname,
+                      avatarColor: data.avatarColor,
+                      avatarPhoto: avatarPhoto,
+                      size: 30,
+                      fontSize: 11,
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -130,6 +110,22 @@ class FriendStatusCard extends StatelessWidget {
                             ),
                           ],
                         ),
+                        if (data.statusText != null &&
+                            data.statusText!.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            data.statusText!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: darkMode
+                                  ? AppColors.skyGlow
+                                  : AppColors.accentBlue,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),

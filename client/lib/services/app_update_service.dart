@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shorebird_code_push/shorebird_code_push.dart';
@@ -8,6 +10,7 @@ import '../models/app_update_info.dart';
 
 class AppUpdateService {
   static const repository = 'hnam1204/JiroMap';
+  static const _apkChannel = MethodChannel('jiromap/apk_installer');
   static final _latestReleaseUri = Uri.parse(
     'https://api.github.com/repos/$repository/releases/latest',
   );
@@ -91,14 +94,77 @@ class AppUpdateService {
     return release;
   }
 
-  Future<bool> openUpdate(AppUpdateInfo update) {
+  bool get canInstallApkInApp =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  Future<bool> openUpdate(
+    AppUpdateInfo update, {
+    ValueChanged<double>? onProgress,
+  }) async {
+    final apkUrl = update.androidApkUrl;
+    if (canInstallApkInApp &&
+        apkUrl != null &&
+        apkUrl.toLowerCase().endsWith('.apk')) {
+      final installed = await _downloadAndInstallApk(
+        apkUrl,
+        onProgress: onProgress,
+      );
+      if (installed) return true;
+    }
+
     final url = defaultTargetPlatform == TargetPlatform.android
         ? (update.androidApkUrl ?? update.releaseUrl)
         : defaultTargetPlatform == TargetPlatform.iOS
             ? (update.iosIpaUrl ?? update.releaseUrl)
             : update.releaseUrl;
-    if (url.isEmpty) return Future.value(false);
+    if (url.isEmpty) return false;
     return launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+  }
+
+  Future<bool> _downloadAndInstallApk(
+    String apkUrl, {
+    ValueChanged<double>? onProgress,
+  }) async {
+    http.Client? client;
+    try {
+      final cacheDir = await _apkChannel.invokeMethod<String>('getCacheDir');
+      if (cacheDir == null || cacheDir.isEmpty) return false;
+      final dir = Directory('$cacheDir/updates');
+      if (!await dir.exists()) {
+        await dir.create(recursive: true);
+      }
+      final apkFile = File('${dir.path}/jiromap_update.apk');
+
+      client = http.Client();
+      final req = http.Request('GET', Uri.parse(apkUrl));
+      final res = await client.send(req).timeout(const Duration(seconds: 15));
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        return false;
+      }
+
+      final total = res.contentLength ?? 0;
+      int received = 0;
+      final sink = apkFile.openWrite();
+      await for (final chunk in res.stream) {
+        sink.add(chunk);
+        received += chunk.length;
+        if (total > 0 && onProgress != null) {
+          onProgress((received / total).clamp(0.0, 1.0));
+        }
+      }
+      await sink.flush();
+      await sink.close();
+
+      final launched = await _apkChannel.invokeMethod<bool>(
+        'installApk',
+        {'path': apkFile.path},
+      );
+      return launched == true;
+    } catch (_) {
+      return false;
+    } finally {
+      client?.close();
+    }
   }
 }
 

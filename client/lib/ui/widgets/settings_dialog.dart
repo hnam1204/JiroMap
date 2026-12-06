@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../core/constants/app_colors.dart';
 import '../../models/app_update_info.dart';
 import '../../models/connection_config.dart';
 import '../../models/user_profile.dart';
 import '../../services/app_update_service.dart';
 import '../../services/haptic_motion_service.dart';
+import '../../services/profile_service.dart';
+import 'avatar_badge.dart';
 import 'tactile_motion.dart';
 
 class SettingsDialog extends StatefulWidget {
@@ -35,6 +38,8 @@ class _SettingsDialogState extends State<SettingsDialog> {
   late final TextEditingController _friendIdController;
   late final TextEditingController _serverController;
   late int _selectedColor;
+  String? _avatarPhoto;
+  String? _statusText;
   bool _savingProfile = false;
   bool _profileSavedFeedback = false;
   late Future<AppUpdateSnapshot> _updateFuture;
@@ -43,6 +48,8 @@ class _SettingsDialogState extends State<SettingsDialog> {
   void initState() {
     super.initState();
     _selectedColor = widget.profile.avatarColor;
+    _avatarPhoto = widget.profile.avatarPhoto;
+    _statusText = widget.profile.cleanStatusText;
     _nicknameController =
         TextEditingController(text: widget.profile.nickname ?? '');
     _myIdController = TextEditingController(text: widget.config.myId);
@@ -72,6 +79,8 @@ class _SettingsDialogState extends State<SettingsDialog> {
           ? null
           : _nicknameController.text.trim(),
       avatarColor: _selectedColor,
+      avatarPhoto: _avatarPhoto,
+      statusText: _statusText,
     );
     if (widget.onSaveProfile != null) {
       await widget.onSaveProfile!(nextProfile);
@@ -82,6 +91,35 @@ class _SettingsDialogState extends State<SettingsDialog> {
       _savingProfile = false;
       _profileSavedFeedback = true;
     });
+  }
+
+  Future<void> _pickAvatarPhoto() async {
+    try {
+      await HapticMotionService.instance.selection();
+      final picker = ImagePicker();
+      final file = await picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 160,
+        maxHeight: 160,
+        imageQuality: 66,
+      );
+      if (file == null || !mounted) return;
+      final bytes = await file.readAsBytes();
+      final encoded = ProfileService.encodeJpegDataUri(bytes);
+      if (encoded == null) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Ảnh vượt giới hạn 24KB, hãy chọn ảnh nhẹ hơn.'),
+          ),
+        );
+        return;
+      }
+      setState(() {
+        _avatarPhoto = encoded;
+        _profileSavedFeedback = false;
+      });
+    } catch (_) {}
   }
 
   Future<void> _copyInviteCode() async {
@@ -100,7 +138,6 @@ class _SettingsDialogState extends State<SettingsDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final liveInitials = UserProfile.initialsFrom(_nicknameController.text);
     final gradColors = AvatarPalette.colorsFor(_selectedColor);
 
     return Dialog(
@@ -152,41 +189,67 @@ class _SettingsDialogState extends State<SettingsDialog> {
                   children: [
                     Row(
                       children: [
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 220),
-                          width: 54,
-                          height: 54,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: LinearGradient(
-                              colors: gradColors,
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: gradColors.first.withValues(alpha: 0.35),
-                                blurRadius: 12,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: Center(
-                            child: liveInitials != null
-                                ? Text(
-                                    liveInitials,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w900,
-                                    ),
-                                  )
-                                : const Icon(
-                                    Icons.person_rounded,
-                                    color: Colors.white,
-                                    size: 26,
+                        Column(
+                          children: [
+                            GestureDetector(
+                              onTap: _pickAvatarPhoto,
+                              child: Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  JiroAvatarBadge(
+                                    nickname: _nicknameController.text,
+                                    avatarColor: _selectedColor,
+                                    avatarPhoto: _avatarPhoto,
+                                    size: 56,
+                                    fontSize: 18,
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: gradColors.first
+                                            .withValues(alpha: 0.35),
+                                        blurRadius: 12,
+                                        offset: const Offset(0, 4),
+                                      ),
+                                    ],
                                   ),
-                          ),
+                                  Positioned(
+                                    right: -2,
+                                    bottom: -2,
+                                    child: Container(
+                                      width: 22,
+                                      height: 22,
+                                      decoration: BoxDecoration(
+                                        color: AppColors.primary,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                            color: Colors.white, width: 1.8),
+                                      ),
+                                      child: const Icon(
+                                          Icons.camera_alt_rounded,
+                                          size: 11,
+                                          color: Colors.white),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            GestureDetector(
+                              onTap: _avatarPhoto != null
+                                  ? () => setState(() {
+                                        _avatarPhoto = null;
+                                        _profileSavedFeedback = false;
+                                      })
+                                  : _pickAvatarPhoto,
+                              child: Text(
+                                _avatarPhoto != null ? 'Xóa ảnh' : 'Chọn ảnh',
+                                style: const TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.accentBlue,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(width: 14),
                         Expanded(
@@ -315,6 +378,49 @@ class _SettingsDialogState extends State<SettingsDialog> {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Trạng thái hiện tại',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        ...UserProfile.statusPresets.map((preset) {
+                          final active = _statusText == preset;
+                          return ChoiceChip(
+                            label: Text(preset),
+                            labelStyle: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: active ? Colors.white : AppColors.textDark,
+                            ),
+                            selected: active,
+                            selectedColor: AppColors.accentBlue,
+                            backgroundColor: Colors.white,
+                            side: BorderSide(
+                              color: active
+                                  ? AppColors.accentBlue
+                                  : const Color(0xFFE2E8F0),
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            onSelected: (val) {
+                              HapticMotionService.instance.selection();
+                              setState(() {
+                                _statusText = val ? preset : null;
+                                _profileSavedFeedback = false;
+                              });
+                            },
+                          );
+                        }),
+                      ],
+                    ),
                     if (widget.inviteCode != null &&
                         widget.inviteCode!.isNotEmpty) ...[
                       const SizedBox(height: 10),
@@ -376,7 +482,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                             fontSize: 13, fontWeight: FontWeight.w700),
                       ),
                       subtitle: const Text(
-                        'Rung lắc khi nhận huých từ bạn bè hoặc báo gần < 200m',
+                        'Rung mạnh khi huých bạn bè, lắc máy để huých & báo gần < 200m',
                         style: TextStyle(fontSize: 11),
                       ),
                       value: strongEnabled,
@@ -399,7 +505,8 @@ class _SettingsDialogState extends State<SettingsDialog> {
                     setState(() => _updateFuture = _updateService.checkAll());
                   }
                 },
-                onOpenBinary: (update) => _updateService.openUpdate(update),
+                onOpenBinary: (update, {onProgress}) =>
+                    _updateService.openUpdate(update, onProgress: onProgress),
               ),
               const SizedBox(height: 10),
 
@@ -517,7 +624,8 @@ class _UpdateSection extends StatefulWidget {
   final Future<AppUpdateSnapshot> future;
   final VoidCallback onRetry;
   final Future<void> Function() onApplyOta;
-  final Future<bool> Function(AppUpdateInfo update) onOpenBinary;
+  final Future<bool> Function(AppUpdateInfo update,
+      {ValueChanged<double>? onProgress}) onOpenBinary;
 
   const _UpdateSection({
     required this.future,
@@ -532,7 +640,36 @@ class _UpdateSection extends StatefulWidget {
 
 class _UpdateSectionState extends State<_UpdateSection> {
   bool _isUpdatingOta = false;
+  double? _binaryProgress;
   String? _otaInstallError;
+
+  Future<void> _startBinaryInstall(AppUpdateInfo info) async {
+    if (_isUpdatingOta) return;
+    setState(() {
+      _isUpdatingOta = true;
+      _binaryProgress = 0.0;
+      _otaInstallError = null;
+    });
+    try {
+      await widget.onOpenBinary(
+        info,
+        onProgress: (p) {
+          if (mounted) setState(() => _binaryProgress = p);
+        },
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => _otaInstallError = 'Lỗi tải bản cài đặt: $e');
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isUpdatingOta = false;
+          _binaryProgress = null;
+        });
+      }
+    }
+  }
 
   Future<void> _startOtaInstall() async {
     if (_isUpdatingOta) return;
@@ -618,9 +755,11 @@ class _UpdateSectionState extends State<_UpdateSection> {
           );
         } else if (_isUpdatingOta) {
           children.add(
-            const _UpdateMessage(
+            _UpdateMessage(
               icon: Icons.downloading_rounded,
-              message: 'Đang tải và cài bản vá trực tiếp trong app...',
+              message: _binaryProgress != null && _binaryProgress! > 0
+                  ? 'Đang tải bản cài đặt mới (${(_binaryProgress! * 100).toInt()}%)...'
+                  : 'Đang tải và cài bản cập nhật trực tiếp trong app...',
             ),
           );
         } else if (data.needsRestart) {
@@ -648,8 +787,8 @@ class _UpdateSectionState extends State<_UpdateSection> {
               icon: Icons.install_mobile_rounded,
               iconColor: AppColors.accentBlue,
               message: 'Có bản cài đặt mới: v${data.binaryUpdate!.version}',
-              actionLabel: 'Tải bản mới',
-              onAction: () => widget.onOpenBinary(data.binaryUpdate!),
+              actionLabel: 'Tải & Cài đặt',
+              onAction: () => _startBinaryInstall(data.binaryUpdate!),
             ),
           );
         } else {

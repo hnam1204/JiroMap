@@ -59,6 +59,8 @@
 	<string>Jiro Map chỉ dùng danh bạ khi bạn chủ động tìm và mời bạn bè đang dùng ứng dụng.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Jiro Map cần quyền Camera để quét mã QR kết bạn trực tiếp với bạn bè.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Jiro Map cần quyền Thư viện ảnh để bạn chọn ảnh đại diện hiển thị cho bạn bè trên bản đồ.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

@@ -176,12 +176,15 @@ class _ShakeContainerState extends State<ShakeContainer>
 class ShockwaveController extends ChangeNotifier {
   int _nonce = 0;
   Color _color = AppColors.skyGlow;
+  Offset? _origin;
 
   int get nonce => _nonce;
   Color get color => _color;
+  Offset? get origin => _origin;
 
-  void pulse({Color color = AppColors.skyGlow}) {
+  void pulse({Color color = AppColors.skyGlow, Offset? origin}) {
     _color = color;
+    _origin = origin;
     _nonce++;
     notifyListeners();
   }
@@ -255,6 +258,7 @@ class _NudgeShockwaveOverlayState extends State<NudgeShockwaveOverlay>
             painter: _ShockwavePainter(
               progress: t,
               color: widget.controller.color,
+              origin: widget.controller.origin,
             ),
           );
         },
@@ -266,24 +270,38 @@ class _NudgeShockwaveOverlayState extends State<NudgeShockwaveOverlay>
 class _ShockwavePainter extends CustomPainter {
   final double progress;
   final Color color;
+  final Offset? origin;
 
-  const _ShockwavePainter({required this.progress, required this.color});
+  const _ShockwavePainter({
+    required this.progress,
+    required this.color,
+    this.origin,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final maxR = math.sqrt(size.width * size.width + size.height * size.height) * 0.55;
+    final center = origin != null
+        ? Offset(
+            origin!.dx.clamp(0.0, size.width),
+            origin!.dy.clamp(0.0, size.height),
+          )
+        : Offset(size.width / 2, size.height / 2);
 
-    for (int i = 0; i < 2; i++) {
-      final localT = ((progress - i * 0.16) / 0.84).clamp(0.0, 1.0);
+    // Measure distance to the farthest viewport corner so localized shockwaves clear the frame cleanly.
+    final farthestX = math.max(center.dx, size.width - center.dx);
+    final farthestY = math.max(center.dy, size.height - center.dy);
+    final maxR = math.sqrt(farthestX * farthestX + farthestY * farthestY) * 0.95;
+
+    for (int i = 0; i < 3; i++) {
+      final localT = ((progress - i * 0.14) / 0.72).clamp(0.0, 1.0);
       if (localT <= 0) continue;
       final eased = Curves.easeOutCubic.transform(localT);
-      final alpha = (1.0 - eased) * (i == 0 ? 0.55 : 0.35);
+      final alpha = (1.0 - eased) * (i == 0 ? 0.62 : (i == 1 ? 0.40 : 0.24));
       final ringPaint = Paint()
         ..color = color.withValues(alpha: alpha)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 6.0 * (1.0 - eased * 0.6);
-      canvas.drawCircle(center, 24.0 + maxR * eased, ringPaint);
+        ..strokeWidth = (6.5 - i * 1.4) * (1.0 - eased * 0.55);
+      canvas.drawCircle(center, 18.0 + maxR * eased, ringPaint);
     }
 
     final edgeAlpha = (1.0 - progress) * 0.28;
@@ -299,7 +317,9 @@ class _ShockwavePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _ShockwavePainter oldDelegate) =>
-      oldDelegate.progress != progress || oldDelegate.color != color;
+      oldDelegate.progress != progress ||
+      oldDelegate.color != color ||
+      oldDelegate.origin != origin;
 }
 
 class SpringPressButton extends StatefulWidget {
@@ -516,4 +536,138 @@ Future<T?> showSpringDialog<T>({
       );
     },
   );
+}
+
+Future<T?> showSpatialSheet<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  bool isDismissible = true,
+  bool enableDrag = true,
+}) {
+  return showModalBottomSheet<T>(
+    context: context,
+    isScrollControlled: true,
+    isDismissible: isDismissible,
+    enableDrag: enableDrag,
+    useSafeArea: false,
+    backgroundColor: Colors.transparent,
+    barrierColor: const Color(0x3D0F172A),
+    builder: builder,
+  );
+}
+
+class SpatialSheetFrame extends StatelessWidget {
+  final Widget child;
+  final ScrollController? scrollController;
+  final bool darkMode;
+  final EdgeInsetsGeometry padding;
+  final Widget? footer;
+
+  const SpatialSheetFrame({
+    super.key,
+    required this.child,
+    this.scrollController,
+    this.darkMode = false,
+    this.padding = const EdgeInsets.fromLTRB(18, 10, 18, 16),
+    this.footer,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final safeBottom = MediaQuery.of(context).padding.bottom;
+    final viewBottom = MediaQuery.of(context).viewInsets.bottom;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: viewBottom),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: ClipRRect(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: darkMode
+                      ? const Color(0xEB0F172A)
+                      : const Color(0xF5FFFFFF),
+                  borderRadius:
+                      const BorderRadius.vertical(top: Radius.circular(30)),
+                  border: Border(
+                    top: BorderSide(
+                      color: darkMode
+                          ? const Color(0x38FFFFFF)
+                          : const Color(0xCCFFFFFF),
+                      width: 1.3,
+                    ),
+                  ),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x280F172A),
+                      blurRadius: 32,
+                      offset: Offset(0, -8),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10, bottom: 4),
+                      child: Container(
+                        width: 40,
+                        height: 4.5,
+                        decoration: BoxDecoration(
+                          color: darkMode
+                              ? const Color(0x47FFFFFF)
+                              : const Color(0xFFCBD5E1),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: scrollController != null
+                          ? SingleChildScrollView(
+                              controller: scrollController,
+                              padding: padding,
+                              child: child,
+                            )
+                          : Padding(
+                              padding: padding,
+                              child: child,
+                            ),
+                    ),
+                    if (footer != null)
+                      Container(
+                        width: double.infinity,
+                        padding: EdgeInsets.fromLTRB(
+                          16,
+                          10,
+                          16,
+                          (safeBottom > 0 ? safeBottom : 12) + 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: darkMode
+                              ? const Color(0xF50F172A)
+                              : const Color(0xFAFFFFFF),
+                          border: Border(
+                            top: BorderSide(
+                              color: darkMode
+                                  ? const Color(0x1FFFFFFF)
+                                  : const Color(0xFFE2E8F0),
+                            ),
+                          ),
+                        ),
+                        child: footer!,
+                      )
+                    else
+                      SizedBox(height: safeBottom > 0 ? safeBottom * 0.5 : 8),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

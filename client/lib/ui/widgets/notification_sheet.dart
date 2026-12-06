@@ -2,12 +2,19 @@ import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../models/app_notification_item.dart';
+import '../../services/haptic_motion_service.dart';
 import '../../services/local_notification_service.dart';
+import 'tactile_motion.dart';
 
 class NotificationSheet extends StatelessWidget {
   final ValueChanged<String>? onSelectSender;
+  final VoidCallback? onQuickConnect;
 
-  const NotificationSheet({super.key, this.onSelectSender});
+  const NotificationSheet({
+    super.key,
+    this.onSelectSender,
+    this.onQuickConnect,
+  });
 
   IconData _iconFor(AppNotificationType type) {
     switch (type) {
@@ -49,112 +56,158 @@ class NotificationSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final service = LocalNotificationService.instance;
 
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 440, maxHeight: 540),
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: AppColors.glassSurfaceLight,
-          borderRadius: BorderRadius.circular(28),
-          border: Border.all(color: AppColors.glassBorderLight, width: 1),
-          boxShadow: const [
-            BoxShadow(
-              color: AppColors.ambientShadow,
-              blurRadius: 28,
-              offset: Offset(0, 10),
-            ),
-          ],
-        ),
-        child: ValueListenableBuilder<List<AppNotificationItem>>(
+    return DraggableScrollableSheet(
+      initialChildSize: 0.62,
+      minChildSize: 0.42,
+      maxChildSize: 0.90,
+      expand: false,
+      snap: true,
+      snapSizes: const [0.48, 0.62, 0.90],
+      builder: (context, scrollController) {
+        return ValueListenableBuilder<List<AppNotificationItem>>(
           valueListenable: service.history,
           builder: (context, items, _) {
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: AppColors.accentBlue.withValues(alpha: 0.12),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.notifications_rounded,
-                        color: AppColors.accentBlue,
-                        size: 20,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    const Expanded(
-                      child: Text(
-                        'Thông báo & Hoạt động',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: AppTokens.textPrimary,
+            return SpatialSheetFrame(
+              scrollController: scrollController,
+              footer: items.isEmpty && onQuickConnect != null
+                  ? SpringPressButton(
+                      pressedScale: 0.96,
+                      onTap: () {
+                        HapticMotionService.instance.selection();
+                        Navigator.pop(context);
+                        onQuickConnect!();
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFF38BDF8), Color(0xFF0284C7)],
+                          ),
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: const Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.qr_code_scanner_rounded,
+                                color: Colors.white, size: 18),
+                            SizedBox(width: 8),
+                            Text(
+                              'Kết bạn qua QR hoặc Link mời',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ),
-                    if (items.isNotEmpty)
-                      TextButton(
-                        onPressed: service.clearHistory,
-                        child: const Text(
-                          'Xóa hết',
-                          style: TextStyle(
-                              fontSize: 12, color: AppColors.textMuted),
+                    )
+                  : null,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: AppColors.accentBlue.withValues(alpha: 0.12),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.notifications_rounded,
+                          color: AppColors.accentBlue,
+                          size: 20,
                         ),
                       ),
-                    IconButton(
-                      icon: const Icon(Icons.close_rounded,
-                          size: 20, color: AppColors.textMuted),
-                      onPressed: () => Navigator.pop(context),
-                    ),
-                  ],
-                ),
-                const Divider(height: 20),
-                if (items.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 40),
-                    child: Column(
-                      children: [
-                        Icon(Icons.notifications_none_rounded,
-                            size: 40, color: AppColors.textMuted),
-                        SizedBox(height: 10),
-                        Text(
-                          'Chưa có thông báo mới',
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Text(
+                          'Thông báo & Hoạt động',
                           style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
                             color: AppTokens.textPrimary,
                           ),
                         ),
-                        SizedBox(height: 4),
-                        Text(
-                          'Tin nhắn nhanh, lời mời bạn bè và cảnh báo < 200m sẽ hiện tại đây.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textMuted,
+                      ),
+                      if (items.isNotEmpty)
+                        TextButton(
+                          onPressed: service.clearHistory,
+                          child: const Text(
+                            'Xóa hết',
+                            style: TextStyle(
+                                fontSize: 12, color: AppColors.textMuted),
                           ),
                         ),
-                      ],
-                    ),
-                  )
-                else
-                  Flexible(
-                    child: ListView.separated(
-                      shrinkWrap: true,
-                      itemCount: items.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 8),
-                      itemBuilder: (context, index) {
-                        final item = items[index];
-                        final color = _colorFor(item.type);
-                        return InkWell(
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded,
+                            size: 20, color: AppColors.textMuted),
+                        onPressed: () => Navigator.pop(context),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 18),
+                  if (items.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 34),
+                      child: Column(
+                        children: [
+                          Container(
+                            width: 78,
+                            height: 78,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFFE0F2FE), Color(0xFFF1F5F9)],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x1F0284C7),
+                                  blurRadius: 18,
+                                  offset: Offset(0, 8),
+                                ),
+                              ],
+                            ),
+                            child: const Icon(
+                              Icons.notifications_active_outlined,
+                              size: 36,
+                              color: AppColors.accentBlue,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          const Text(
+                            'Chưa có thông báo mới',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: AppTokens.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          const Text(
+                            'Tin nhắn nhanh, huých rung, lời mời kết bạn và cảnh báo < 200m sẽ hiện tại đây.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: AppColors.textMuted,
+                              height: 1.35,
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    ...items.map((item) {
+                      final color = _colorFor(item.type);
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: InkWell(
                           onTap: () {
                             if (item.senderId != null &&
                                 onSelectSender != null) {
@@ -231,15 +284,15 @@ class NotificationSheet extends StatelessWidget {
                               ],
                             ),
                           ),
-                        );
-                      },
-                    ),
-                  ),
-              ],
+                        ),
+                      );
+                    }),
+                ],
+              ),
             );
           },
-        ),
-      ),
+        );
+      },
     );
   }
 }

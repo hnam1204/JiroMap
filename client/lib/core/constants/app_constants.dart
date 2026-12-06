@@ -74,4 +74,46 @@ class AppConstants {
     final scheme = uri.scheme == 'wss' ? 'https' : 'http';
     return uri.replace(scheme: scheme, path: '/api/profile/update');
   }
+
+  static Uri get poiNearbyEndpoint {
+    final uri = Uri.parse(defaultServerUrl);
+    final scheme = uri.scheme == 'wss' ? 'https' : 'http';
+    return uri.replace(scheme: scheme, path: '/api/poi/nearby');
+  }
+
+  static Uri get syncPushEndpoint {
+    final uri = Uri.parse(defaultServerUrl);
+    final scheme = uri.scheme == 'wss' ? 'https' : 'http';
+    return uri.replace(scheme: scheme, path: '/api/sync/push');
+  }
+
+  static Uri get syncPullEndpoint {
+    final uri = Uri.parse(defaultServerUrl);
+    final scheme = uri.scheme == 'wss' ? 'https' : 'http';
+    return uri.replace(scheme: scheme, path: '/api/sync/pull');
+  }
+
+  static Uri get profileViewEndpoint {
+    final uri = Uri.parse(defaultServerUrl);
+    final scheme = uri.scheme == 'wss' ? 'https' : 'http';
+    return uri.replace(scheme: scheme, path: '/api/profile/view');
+  }
+
+  static Uri get friendsSuggestionsEndpoint {
+    final uri = Uri.parse(defaultServerUrl);
+    final scheme = uri.scheme == 'wss' ? 'https' : 'http';
+    return uri.replace(scheme: scheme, path: '/api/friends/suggestions');
+  }
+
+  static Uri get friendsConnectSuggestionEndpoint {
+    final uri = Uri.parse(defaultServerUrl);
+    final scheme = uri.scheme == 'wss' ? 'https' : 'http';
+    return uri.replace(scheme: scheme, path: '/api/friends/connect-suggestion');
+  }
+
+  static Uri get checkinsShareEndpoint {
+    final uri = Uri.parse(defaultServerUrl);
+    final scheme = uri.scheme == 'wss' ? 'https' : 'http';
+    return uri.replace(scheme: scheme, path: '/api/checkins/share');
+  }
 }

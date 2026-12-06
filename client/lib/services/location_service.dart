@@ -10,8 +10,15 @@ import '../core/utils/formatters.dart';
 import '../models/telemetry_data.dart';
 
 class LocationService {
+  static const Duration stationaryEcoThreshold = Duration(minutes: 8);
+  static const double stationaryRadiusMeters = 25.0;
+
   StreamSubscription<Position>? _subscription;
   final Battery _battery = Battery();
+  final ValueNotifier<bool> ecoMode = ValueNotifier<bool>(false);
+
+  Position? _anchorPosition;
+  DateTime? _anchorAt;
 
   Future<LocationPermission> permissionStatus() async {
     try {
@@ -230,6 +237,43 @@ class LocationService {
     );
   }
 
+  /// Adaptive Battery GPS evaluator: switches to eco cadence after 8m stationary
+  /// within 25m radius and wakes immediately once movement resumes.
+  bool evaluateAdaptiveEco(double lat, double lng, double speedKmh, DateTime now) {
+    if (speedKmh >= 3.0) {
+      _anchorPosition = null;
+      _anchorAt = now;
+      if (ecoMode.value) ecoMode.value = false;
+      return false;
+    }
+
+    final anchor = _anchorPosition;
+    if (anchor == null) {
+      _anchorPosition = _buildPosition(lat, lng);
+      _anchorAt = now;
+      return ecoMode.value;
+    }
+
+    final moved = Geolocator.distanceBetween(
+      anchor.latitude,
+      anchor.longitude,
+      lat,
+      lng,
+    );
+    if (moved >= stationaryRadiusMeters) {
+      _anchorPosition = _buildPosition(lat, lng);
+      _anchorAt = now;
+      if (ecoMode.value) ecoMode.value = false;
+      return false;
+    }
+
+    final anchoredAt = _anchorAt ?? now;
+    if (!ecoMode.value && now.difference(anchoredAt) >= stationaryEcoThreshold) {
+      ecoMode.value = true;
+    }
+    return ecoMode.value;
+  }
+
   void startTracking({
     required Function(double speedKmh, Position pos) onUpdate,
     bool backgroundEnabled = false,
@@ -244,6 +288,12 @@ class LocationService {
     ).listen(
       (Position position) {
         final speedKmh = Formatters.toKmh(position.speed);
+        evaluateAdaptiveEco(
+          position.latitude,
+          position.longitude,
+          speedKmh,
+          DateTime.now(),
+        );
         onUpdate(speedKmh, position);
       },
       onError: (Object error) {

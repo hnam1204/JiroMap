@@ -9,11 +9,13 @@ import '../../models/user_profile.dart';
 import '../../services/contacts_service.dart';
 import '../../services/friend_invite_service.dart';
 import '../../services/haptic_motion_service.dart';
+import 'avatar_badge.dart';
 import 'qr_scanner_dialog.dart';
 import 'tactile_motion.dart';
 
 class FriendsSheet extends StatefulWidget {
   final String myId;
+  final UserProfile myProfile;
   final String currentFriendId;
   final String? sessionToken;
   final List<String> mutualFriendIds;
@@ -21,6 +23,7 @@ class FriendsSheet extends StatefulWidget {
   final Map<String, UserProfile> friendProfiles;
   final ValueChanged<String> onSelectFriendId;
   final ValueChanged<String>? onNudgeFriend;
+  final VoidCallback? onOpenProfile;
   final Future<AcceptInviteResult> Function(String rawCodeOrUrl)
       onAcceptInviteCode;
   final Future<void> Function(String friendId) onRemoveFriend;
@@ -28,6 +31,7 @@ class FriendsSheet extends StatefulWidget {
   const FriendsSheet({
     super.key,
     required this.myId,
+    this.myProfile = const UserProfile(),
     required this.currentFriendId,
     required this.sessionToken,
     this.mutualFriendIds = const [],
@@ -35,6 +39,7 @@ class FriendsSheet extends StatefulWidget {
     this.friendProfiles = const {},
     required this.onSelectFriendId,
     this.onNudgeFriend,
+    this.onOpenProfile,
     required this.onAcceptInviteCode,
     required this.onRemoveFriend,
   });
@@ -59,12 +64,60 @@ class _FriendsSheetState extends State<FriendsSheet> {
   bool _loadingContacts = false;
   bool _contactsLoaded = false;
   List<MatchedJiroUser> _matchedUsers = const [];
+  List<SuggestedFriendItem> _suggestions = const [];
+  final Set<String> _connectingIds = {};
 
   @override
   void initState() {
     super.initState();
     _friendIds = List<String>.from(widget.mutualFriendIds);
     _loadInvite();
+    _loadSuggestions();
+  }
+
+  Future<void> _loadSuggestions() async {
+    final token = widget.sessionToken;
+    if (token == null || token.isEmpty) return;
+    final list = await _inviteService.fetchSuggestions(token: token);
+    if (!mounted) return;
+    setState(() => _suggestions = list);
+  }
+
+  Future<void> _connectSuggestion(SuggestedFriendItem item) async {
+    final token = widget.sessionToken;
+    if (token == null || _connectingIds.contains(item.userId)) return;
+    setState(() => _connectingIds.add(item.userId));
+    final res = await _inviteService.connectSuggestion(
+      token: token,
+      targetId: item.userId,
+    );
+    if (!mounted) return;
+    if (res.ok) {
+      await HapticMotionService.instance.vibrateSuccess();
+      if (!mounted) return;
+      setState(() {
+        _connectingIds.remove(item.userId);
+        _suggestions.removeWhere((s) => s.userId == item.userId);
+        if (res.friendIds.isNotEmpty) {
+          _friendIds = res.friendIds;
+        } else if (!_friendIds.contains(item.userId)) {
+          _friendIds.insert(0, item.userId);
+        }
+        _statusMessage = 'Đã kết bạn với ${item.displayLabel}!';
+        _statusIsError = false;
+      });
+      if (res.friendId != null) {
+        widget.onSelectFriendId(res.friendId!);
+      }
+    } else {
+      await HapticMotionService.instance.vibrateError();
+      if (!mounted) return;
+      setState(() {
+        _connectingIds.remove(item.userId);
+        _statusMessage = res.error ?? 'Không thể kết bạn lúc này.';
+        _statusIsError = true;
+      });
+    }
   }
 
   @override
@@ -220,51 +273,140 @@ class _FriendsSheetState extends State<FriendsSheet> {
   @override
   Widget build(BuildContext context) {
     final bundle = _inviteBundle;
+    final myLabel = widget.myProfile.displayNameOr(widget.myId);
 
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-      child: GlassSurface(
-        constraints: const BoxConstraints(maxWidth: 440, maxHeight: 650),
-        padding: const EdgeInsets.all(20),
-        borderRadius: BorderRadius.circular(28),
-        blurSigma: 18,
-        tintColor: AppColors.glassSurfaceLight,
-        borderColor: Colors.white.withValues(alpha: 0.85),
-        child: SingleChildScrollView(
+    return DraggableScrollableSheet(
+      initialChildSize: 0.78,
+      minChildSize: 0.48,
+      maxChildSize: 0.94,
+      expand: false,
+      snap: true,
+      snapSizes: const [0.55, 0.78, 0.94],
+      builder: (context, scrollController) {
+        return SpatialSheetFrame(
+          scrollController: scrollController,
+          footer: Row(
+            children: [
+              Expanded(
+                child: SpringPressButton(
+                  pressedScale: 0.96,
+                  onTap: bundle == null ? null : _shareInviteLink,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEFF6FF),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: const Color(0xFFBFDBFE)),
+                    ),
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.ios_share_rounded,
+                            size: 18, color: AppColors.accentBlue),
+                        SizedBox(width: 7),
+                        Text(
+                          'Chia sẻ link',
+                          style: TextStyle(
+                            color: AppColors.accentBlue,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: SpringPressButton(
+                  pressedScale: 0.96,
+                  onTap: _openQrScanner,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF38BDF8), Color(0xFF0284C7)],
+                      ),
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.qr_code_scanner_rounded,
+                            size: 18, color: Colors.white),
+                        SizedBox(width: 7),
+                        Text(
+                          'Quét mã QR',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: AppColors.accentBlue.withValues(alpha: 0.12),
-                      shape: BoxShape.circle,
+              InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: widget.onOpenProfile == null
+                    ? null
+                    : () {
+                        Navigator.pop(context);
+                        widget.onOpenProfile!();
+                      },
+                child: Row(
+                  children: [
+                    JiroAvatarBadge(
+                      nickname: widget.myProfile.nickname,
+                      avatarColor: widget.myProfile.avatarColor,
+                      avatarPhoto: widget.myProfile.avatarPhoto,
+                      size: 42,
+                      fontSize: 14,
                     ),
-                    child: const Icon(Icons.qr_code_2_rounded,
-                        color: AppColors.accentBlue, size: 20),
-                  ),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Text(
-                      'Kết bạn & Mã QR',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: AppTokens.textPrimary,
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            myLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w900,
+                              color: AppTokens.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            bundle != null && bundle.profileViews > 0
+                                ? '${_friendIds.length} bạn bè • ${bundle.profileViews} lượt xem'
+                                : '${_friendIds.length} bạn bè • Nhấn để chỉnh hồ sơ',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: AppColors.textMuted,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded,
-                        size: 20, color: AppColors.textMuted),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ],
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded,
+                          size: 20, color: AppColors.textMuted),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ],
+                ),
               ),
               const Divider(height: 18),
 
@@ -551,9 +693,6 @@ class _FriendsSheetState extends State<FriendsSheet> {
                       fid;
                   final colorIndex =
                       data?.avatarColor ?? profile?.avatarColor ?? 0;
-                  final initials =
-                      UserProfile.initialsFrom(data?.nickname ?? profile?.nickname);
-                  final grad = AvatarPalette.colorsFor(colorIndex);
                   final isSelected = fid == widget.currentFriendId;
                   return Container(
                     margin: const EdgeInsets.only(bottom: 6),
@@ -574,30 +713,17 @@ class _FriendsSheetState extends State<FriendsSheet> {
                         widget.onSelectFriendId(fid);
                         Navigator.pop(context);
                       },
-                      leading: Container(
-                        width: 34,
-                        height: 34,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: LinearGradient(colors: grad),
-                          border: Border.all(
-                            color: data != null
-                                ? AppColors.emeraldPulse
-                                : Colors.transparent,
-                            width: 1.8,
-                          ),
-                        ),
-                        child: Center(
-                          child: initials != null
-                              ? Text(
-                                  initials,
-                                  style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w800),
-                                )
-                              : const Icon(Icons.person_rounded,
-                                  size: 16, color: Colors.white),
+                      leading: JiroAvatarBadge(
+                        nickname: data?.nickname ?? profile?.nickname,
+                        avatarColor: colorIndex,
+                        avatarPhoto: profile?.avatarPhoto,
+                        size: 36,
+                        fontSize: 11,
+                        border: Border.all(
+                          color: data != null
+                              ? AppColors.emeraldPulse
+                              : Colors.transparent,
+                          width: 1.8,
                         ),
                       ),
                       title: Text(
@@ -609,8 +735,14 @@ class _FriendsSheetState extends State<FriendsSheet> {
                       ),
                       subtitle: Text(
                         data != null
-                            ? '${data.speed.toInt()} km/h • Pin ${data.battery}%'
-                            : 'Chờ tín hiệu vị trí',
+                            ? [
+                                if (data.statusText != null &&
+                                    data.statusText!.isNotEmpty)
+                                  data.statusText!,
+                                '${data.speed.toInt()} km/h',
+                                'Pin ${data.battery}%',
+                              ].join(' • ')
+                            : (profile?.cleanStatusText ?? 'Chờ tín hiệu vị trí'),
                         style: const TextStyle(fontSize: 11),
                       ),
                       trailing: Row(
@@ -641,6 +773,93 @@ class _FriendsSheetState extends State<FriendsSheet> {
                 }),
 
               const SizedBox(height: 8),
+              if (_suggestions.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'Có thể bạn quen (${_suggestions.length})',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: AppTokens.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                ..._suggestions.map((s) {
+                  final busy = _connectingIds.contains(s.userId);
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 6),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Row(
+                      children: [
+                        JiroAvatarBadge(
+                          nickname: s.nickname,
+                          avatarColor: s.avatarColor,
+                          avatarPhoto: s.avatarPhoto,
+                          size: 34,
+                          fontSize: 11,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                s.displayLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              Text(
+                                '${s.mutualCount} bạn chung',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: AppColors.accentBlue,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        ElevatedButton(
+                          onPressed: busy ? null : () => _connectSuggestion(s),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.accentBlue,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 6),
+                            minimumSize: const Size(0, 30),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          child: busy
+                              ? const SizedBox(
+                                  width: 12,
+                                  height: 12,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2, color: Colors.white),
+                                )
+                              : const Text('+ Kết bạn',
+                                  style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800)),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+
               // 4. Optional Contacts lookup
               TextButton.icon(
                 onPressed: _loadingContacts ? null : _scanContacts,
@@ -683,8 +902,8 @@ class _FriendsSheetState extends State<FriendsSheet> {
                 ),
             ],
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

@@ -15,13 +15,17 @@ import '../../models/connection_config.dart';
 import '../../models/telemetry_data.dart';
 import '../../models/user_profile.dart';
 import '../../services/app_update_service.dart';
+import '../../services/chat_history_service.dart';
 import '../../services/friend_invite_service.dart';
+import '../../services/hangout_checkin_service.dart';
 import '../../services/haptic_motion_service.dart';
 import '../../services/local_notification_service.dart';
 import '../../services/location_service.dart';
 import '../../services/map_marker_service.dart';
 import '../../services/profile_service.dart';
+import '../../services/scratch_map_service.dart';
 import '../../services/session_service.dart';
+import '../../services/shake_bump_service.dart';
 import '../../services/websocket_service.dart';
 import '../widgets/jiro_bottom_actions.dart';
 import '../widgets/jiro_floating_actions.dart';
@@ -30,7 +34,8 @@ import '../widgets/chat_sheet.dart';
 import '../widgets/friend_status_card.dart';
 import '../widgets/friends_sheet.dart';
 import '../widgets/notification_sheet.dart';
-import '../widgets/scratch_map_dialog.dart';
+import '../widgets/place_checkin_sheet.dart';
+import '../widgets/scratch_map_hud.dart';
 import '../widgets/settings_dialog.dart';
 import '../widgets/tactile_motion.dart';
 import '../widgets/update_banner.dart';
@@ -44,6 +49,11 @@ class MapScreen extends StatefulWidget {
 
 class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   static const _ornamentsChannel = MethodChannel('jiromap/map_ornaments');
+  static const _headingSourceId = 'jiromap-heading-cone-src';
+  static const _headingLayerId = 'jiromap-heading-cone-layer';
+  static const _scratchSourceId = 'jiromap-scratch-fog-src';
+  static const _scratchLayerId = 'jiromap-scratch-fog-layer';
+
   final LocationService _locationService = LocationService();
   final WebSocketService _socketService = WebSocketService();
   final MapMarkerService _markerService = MapMarkerService();
@@ -51,6 +61,9 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   final SessionService _sessionService = SessionService();
   final FriendInviteService _inviteService = FriendInviteService();
   final AppUpdateService _updateService = AppUpdateService();
+  final ScratchMapService _scratchService = ScratchMapService();
+  final HangoutCheckinService _hangoutService = HangoutCheckinService();
+  final ShakeBumpService _shakeBumpService = ShakeBumpService();
   final AppLinks _appLinks = AppLinks();
   final ShakeController _hudShakeController = ShakeController();
   final ShockwaveController _shockwaveController = ShockwaveController();
@@ -66,9 +79,14 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   bool _isConnected = false;
   bool _hasCenteredOnUser = false;
   bool _styleLoaded = false;
+  bool _headingLayerReady = false;
+  bool _scratchLayerReady = false;
+  bool _scratchModeActive = false;
   LatLng? _userInitialLatLng;
   double _cameraBearingDeg = 0.0;
+  double _currentZoom = AppConstants.defaultZoom;
   bool _mapBumpActive = false;
+  HangoutSession? _activeHangout;
 
   Position? _myCurrentPosition;
   UserProfile _myProfile = const UserProfile();
@@ -97,6 +115,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     unawaited(LocalNotificationService.instance.initialize());
+    unawaited(ChatHistoryService.instance.initialize());
+    unawaited(_scratchService.initialize());
+    unawaited(_hangoutService.initialize());
+    _shakeBumpService.startListening(onShake: _onDeviceShake);
     unawaited(_loadCachedProfile());
     _listenForInviteLinks();
     // The map must remain interactive while an anonymous session is issued.
@@ -121,10 +143,19 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     }
   }
 
+  void _onDeviceShake() {
+    if (!mounted || _isInBackground) return;
+    if (!HapticMotionService.instance.strongMotionEnabled.value) return;
+    final active = _activeFriendData;
+    if (active == null) return;
+    _sendNudge(active.userId);
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _linkSubscription?.cancel();
+    _shakeBumpService.dispose();
     _locationService.stopTracking();
     for (final t in _friendExpiryTimers.values) {
       t.cancel();
@@ -192,6 +223,19 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     unawaited(_acceptInviteAndNotify(code));
   }
 
+  Future<void> _syncCloudState(String token) async {
+    final pulled = await _hangoutService.pullCloudSync(token: token);
+    if (pulled == null || !mounted) return;
+    await _scratchService.mergeRemoteCells(pulled.scratchCells);
+    await _hangoutService.mergeRemoteCheckins(pulled.checkins);
+    if (mounted) {
+      setState(() {});
+      if (_scratchModeActive) {
+        unawaited(_syncScratchFogLayer());
+      }
+    }
+  }
+
   Future<AcceptInviteResult> _acceptInviteAndNotify(String rawCodeOrUrl) async {
     final token = _sessionToken;
     if (token == null) {
@@ -214,6 +258,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         _friendProfiles[res.friendId!] = UserProfile(
           nickname: res.friendNickname,
           avatarColor: res.friendAvatarColor,
+          avatarPhoto: res.friendAvatarPhoto,
+          statusText: res.friendStatusText,
         );
         if (res.friendTelemetry != null) {
           _friendsTelemetry[res.friendId!] = res.friendTelemetry!;
@@ -221,7 +267,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       });
       if (_mapController != null && res.friendTelemetry != null) {
         unawaited(_markerService.updateFriendMarker(
-            _mapController!, res.friendTelemetry!));
+          _mapController!,
+          res.friendTelemetry!,
+          avatarPhoto: res.friendAvatarPhoto,
+        ));
       }
       _shockwaveController.pulse(color: AppColors.emeraldPulse);
       final label = res.friendNickname ?? res.friendId!;
@@ -259,6 +308,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           _friendProfiles[peer.userId] = UserProfile(
             nickname: peer.nickname,
             avatarColor: peer.avatarColor,
+            avatarPhoto: peer.avatarPhoto,
+            statusText: peer.statusText,
           );
           if (peer.telemetry != null) {
             _friendsTelemetry[peer.userId] = peer.telemetry!;
@@ -269,7 +320,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         for (final peer in list) {
           if (peer.telemetry != null) {
             unawaited(_markerService.updateFriendMarker(
-                _mapController!, peer.telemetry!));
+              _mapController!,
+              peer.telemetry!,
+              avatarPhoto: peer.avatarPhoto,
+            ));
           }
         }
       }
@@ -304,7 +358,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       });
       _connectSocket();
       unawaited(_syncMutualFriends());
-      if (_myProfile.cleanNickname != null || _myProfile.avatarColor != 0) {
+      unawaited(_syncCloudState(credential.token));
+      if (_myProfile.cleanNickname != null ||
+          _myProfile.avatarColor != 0 ||
+          _myProfile.hasPhoto) {
         unawaited(_profileService.syncRemote(
             token: credential.token, profile: _myProfile));
       }
@@ -328,6 +385,9 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   }
 
   void _applyUserPosition(Position pos, {required bool center}) {
+    final unlocked = _scratchService.recordLocation(pos.latitude, pos.longitude);
+    _evaluateHangout();
+
     final controller = _mapController;
     if (controller == null || !_styleLoaded) return;
 
@@ -345,10 +405,104 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           speed: pos.speed >= 0 ? pos.speed : null,
           timestamp: pos.timestamp,
         )));
+    unawaited(_syncHeadingConeLayer(pos));
+    if (unlocked && _scratchModeActive) {
+      unawaited(_syncScratchFogLayer());
+    }
     if (center && !_hasCenteredOnUser) {
       _hasCenteredOnUser = true;
       unawaited(controller.animateCamera(
           CameraUpdate.newLatLngZoom(target, AppConstants.defaultZoom)));
+    }
+  }
+
+  void _evaluateHangout() {
+    final myPos = _myCurrentPosition;
+    if (myPos == null) return;
+    final next = _hangoutService.evaluateProximity(
+      myLat: myPos.latitude,
+      myLng: myPos.longitude,
+      friendsTelemetry: _friendsTelemetry,
+    );
+    if (mounted && next?.friendId != _activeHangout?.friendId) {
+      setState(() => _activeHangout = next);
+    }
+  }
+
+  Future<void> _syncHeadingConeLayer(Position pos) async {
+    final controller = _mapController;
+    if (controller == null || !_styleLoaded) return;
+    if (!pos.heading.isFinite || pos.heading < 0 || pos.heading > 360) return;
+    final geo = ScratchMapService.buildHeadingConeGeoJson(
+      center: LatLng(pos.latitude, pos.longitude),
+      headingDeg: pos.heading,
+      zoom: _currentZoom,
+    );
+    try {
+      if (!_headingLayerReady) {
+        await controller.addGeoJsonSource(_headingSourceId, geo);
+        await controller.addFillLayer(
+          _headingSourceId,
+          _headingLayerId,
+          const FillLayerProperties(
+            fillColor: '#38BDF8',
+            fillOpacity: 0.24,
+            fillAntialias: true,
+          ),
+        );
+        _headingLayerReady = true;
+      } else {
+        await controller.setGeoJsonSource(_headingSourceId, geo);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _syncScratchFogLayer() async {
+    final controller = _mapController;
+    if (controller == null || !_styleLoaded) return;
+    if (!_scratchModeActive) {
+      if (_scratchLayerReady) {
+        try {
+          await controller.removeLayer(_scratchLayerId);
+        } catch (_) {}
+        try {
+          await controller.removeSource(_scratchSourceId);
+        } catch (_) {}
+        _scratchLayerReady = false;
+      }
+      return;
+    }
+    final geo = _scratchService.buildFogGeoJson();
+    try {
+      if (!_scratchLayerReady) {
+        await controller.addGeoJsonSource(_scratchSourceId, geo);
+        await controller.addFillLayer(
+          _scratchSourceId,
+          _scratchLayerId,
+          const FillLayerProperties(
+            fillColor: '#1D4ED8',
+            fillOpacity: 0.42,
+            fillAntialias: true,
+          ),
+        );
+        _scratchLayerReady = true;
+      } else {
+        await controller.setGeoJsonSource(_scratchSourceId, geo);
+      }
+    } catch (_) {}
+  }
+
+  Future<Offset?> _latLngToLogicalOffset(LatLng target) async {
+    final controller = _mapController;
+    if (controller == null || !_styleLoaded) return null;
+    final dpr = (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+        ? MediaQuery.devicePixelRatioOf(context)
+        : 1.0;
+    try {
+      final point = await controller.toScreenLocation(target);
+      return Offset(point.x / dpr, point.y / dpr);
+    } catch (_) {
+      return null;
     }
   }
 
@@ -389,9 +543,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           battery: _batteryLevel,
           timestamp: DateTime.now().millisecondsSinceEpoch,
         );
+        final isEco = _locationService.ecoMode.value;
         final minInterval = safeSpeed >= 3.0
             ? const Duration(seconds: 1)
-            : const Duration(seconds: 6);
+            : (isEco ? const Duration(seconds: 20) : const Duration(seconds: 6));
         final now = DateTime.now();
         if (_lastTelemetrySentAt == null ||
             now.difference(_lastTelemetrySentAt!) >= minInterval) {
@@ -440,8 +595,13 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
             _config.friendId = data.userId;
           }
         });
+        _evaluateHangout();
         if (_mapController != null) {
-          _markerService.updateFriendMarker(_mapController!, data);
+          _markerService.updateFriendMarker(
+            _mapController!,
+            data,
+            avatarPhoto: _friendProfiles[data.userId]?.avatarPhoto,
+          );
         }
         final myPos = _myCurrentPosition;
         if (myPos != null) {
@@ -466,6 +626,12 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         final senderLabel =
             _friendProfiles[msg.fromUserId]?.displayNameOr(msg.fromName) ??
                 msg.fromName;
+        unawaited(ChatHistoryService.instance.recordIncoming(
+          peerId: msg.fromUserId,
+          text: msg.text,
+          isQuickAction: msg.isQuickAction,
+          timestamp: msg.timestamp,
+        ));
         unawaited(LocalNotificationService.instance.pushEvent(
           type: AppNotificationType.chat,
           title: 'Tin nhắn từ $senderLabel',
@@ -520,7 +686,13 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           showSystemBanner: _isInBackground,
         ));
         if (!_isInBackground) {
-          _triggerVisualNudge(color: AppColors.skyGlow);
+          final friendTele = _friendsTelemetry[event.fromUserId];
+          _triggerVisualNudge(
+            color: AppColors.skyGlow,
+            originLatLng: friendTele != null
+                ? LatLng(friendTele.lat, friendTele.lng)
+                : null,
+          );
           ToastService.show(
             context,
             message: '${event.displayName} vừa huých rung máy bạn!',
@@ -531,30 +703,64 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       onFriendProfile: (update) {
         if (!mounted || update.userId.isEmpty) return;
         setState(() {
+          final existing = _friendProfiles[update.userId];
           _friendProfiles[update.userId] = UserProfile(
             nickname: update.nickname,
             avatarColor: update.avatarColor,
+            avatarPhoto: update.hasPhotoField
+                ? update.avatarPhoto
+                : existing?.avatarPhoto,
+            statusText: update.statusText,
           );
           final prev = _friendsTelemetry[update.userId];
           if (prev != null) {
             _friendsTelemetry[update.userId] = prev.copyWithProfile(
               nickname: update.nickname,
               avatarColor: update.avatarColor,
+              statusText: update.statusText,
             );
           }
         });
         final updatedTelemetry = _friendsTelemetry[update.userId];
         if (_mapController != null && updatedTelemetry != null) {
-          unawaited(
-              _markerService.updateFriendMarker(_mapController!, updatedTelemetry));
+          unawaited(_markerService.updateFriendMarker(
+            _mapController!,
+            updatedTelemetry,
+            avatarPhoto: _friendProfiles[update.userId]?.avatarPhoto,
+          ));
+        }
+      },
+      onSharedCheckin: (shared) {
+        if (!mounted) return;
+        unawaited(_hangoutService.mergeRemoteCheckins([shared.checkin.toJson()]));
+        if (!_isInBackground) {
+          unawaited(HapticMotionService.instance.vibratePing());
+          ToastService.show(
+            context,
+            message:
+                '${shared.checkin.withFriendName ?? "Bạn bè"} vừa gắn địa điểm: ${shared.checkin.placeName}',
+            icon: Icons.add_location_alt_rounded,
+          );
         }
       },
     );
   }
 
-  void _triggerVisualNudge({Color color = AppColors.skyGlow}) {
+  void _triggerVisualNudge({
+    Color color = AppColors.skyGlow,
+    LatLng? originLatLng,
+  }) {
     _hudShakeController.shake(amplitude: 16);
-    _shockwaveController.pulse(color: color);
+    if (originLatLng == null) {
+      _shockwaveController.pulse(color: color);
+    } else {
+      unawaited(() async {
+        final offset = await _latLngToLogicalOffset(originLatLng);
+        if (mounted) {
+          _shockwaveController.pulse(color: color, origin: offset);
+        }
+      }());
+    }
     if (!MediaQuery.disableAnimationsOf(context) &&
         HapticMotionService.instance.strongMotionEnabled.value) {
       setState(() => _mapBumpActive = true);
@@ -566,6 +772,14 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
 
   void _updateBearingFromCamera(CameraPosition? position) {
     if (!mounted || position == null) return;
+    if ((position.zoom - _currentZoom).abs() >= 0.35) {
+      _currentZoom = position.zoom;
+      final pos = _myCurrentPosition;
+      if (pos != null) unawaited(_syncHeadingConeLayer(pos));
+    } else {
+      _currentZoom = position.zoom;
+    }
+
     double deg = position.bearing % 360.0;
     if (deg > 180.0) deg -= 360.0;
     final visibleNow = deg.abs() > 4.0;
@@ -601,8 +815,20 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     final targetDisplay = _friendProfiles[targetId]?.displayNameOr(targetId) ??
         targetId;
     if (sent) {
-      _shockwaveController.pulse(color: AppColors.accentBlue);
-      unawaited(HapticMotionService.instance.tapMedium());
+      final friendTele = _friendsTelemetry[targetId];
+      if (friendTele != null) {
+        unawaited(() async {
+          final origin = await _latLngToLogicalOffset(
+              LatLng(friendTele.lat, friendTele.lng));
+          if (mounted) {
+            _shockwaveController.pulse(
+                color: AppColors.accentBlue, origin: origin);
+          }
+        }());
+      } else {
+        _shockwaveController.pulse(color: AppColors.accentBlue);
+      }
+      unawaited(HapticMotionService.instance.vibratePing());
     } else {
       _hudShakeController.shake(amplitude: 9);
       unawaited(HapticMotionService.instance.vibrateError());
@@ -639,35 +865,36 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     }
   }
 
-  void _openChat() {
-    showSpringDialog<void>(
+  void _openChat({String? initialFriendId}) {
+    final preferredId = initialFriendId ??
+        (_friendsTelemetry.containsKey(_config.friendId) ||
+                _mutualFriendIds.contains(_config.friendId)
+            ? _config.friendId
+            : null);
+    showSpatialSheet<void>(
       context: context,
       builder: (_) => ChatSheet(
-        friendName: _config.friendId,
-        onSendMessage: (t) {
+        friendIds: _mutualFriendIds,
+        initialFriendId: preferredId,
+        friendsTelemetry: Map<String, TelemetryData>.from(_friendsTelemetry),
+        friendProfiles: Map<String, UserProfile>.from(_friendProfiles),
+        onNudgeFriend: _sendNudge,
+        onOpenFriends: _openFriends,
+        onSendMessage: (targetId, text, {bool isQuickAction = false}) {
           final sent = _socketService.sendChat(
             myId: _config.myId,
-            text: t,
-            targetId: _config.friendId,
+            text: text,
+            targetId: targetId,
+            isQuickAction: isQuickAction,
           );
-          ToastService.show(
-            context,
-            message: sent ? 'Đã gửi tới ${_config.friendId}: "$t"' : 'Chưa kết nối server để gửi tin.',
-            icon: Icons.send_outlined,
-          );
-        },
-        onSendQuickAction: (a) {
-          final sent = _socketService.sendChat(
-            myId: _config.myId,
-            text: a,
-            targetId: _config.friendId,
-            isQuickAction: true,
-          );
-          ToastService.show(
-            context,
-            message: sent ? 'Đã phát: "$a"' : 'Chưa kết nối server để gửi tín hiệu.',
-            icon: Icons.near_me_outlined,
-          );
+          if (!sent) {
+            ToastService.show(
+              context,
+              message: 'Chưa kết nối server để gửi tin.',
+              icon: Icons.cloud_off_rounded,
+            );
+          }
+          return sent;
         },
       ),
     );
@@ -675,26 +902,30 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
 
   void _openNotifications() {
     LocalNotificationService.instance.markAllRead();
-    showSpringDialog<void>(
+    showSpatialSheet<void>(
       context: context,
       builder: (_) => NotificationSheet(
         onSelectSender: (senderId) {
           setState(() => _config.friendId = senderId);
+          final label =
+              _friendProfiles[senderId]?.displayNameOr(senderId) ?? senderId;
           ToastService.show(
             context,
-            message: 'Đang theo dõi: $senderId',
+            message: 'Đang theo dõi: $label',
             icon: Icons.person_pin_circle_rounded,
           );
         },
+        onQuickConnect: _openFriends,
       ),
     );
   }
 
   void _openFriends() {
-    showSpringDialog<void>(
+    showSpatialSheet<void>(
       context: context,
       builder: (_) => FriendsSheet(
         myId: _config.myId,
+        myProfile: _myProfile,
         currentFriendId: _config.friendId,
         sessionToken: _sessionToken,
         mutualFriendIds: _mutualFriendIds,
@@ -702,6 +933,12 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         friendProfiles: Map<String, UserProfile>.from(_friendProfiles),
         onSelectFriendId: (friendId) {
           setState(() => _config.friendId = friendId);
+          if (_sessionToken != null) {
+            unawaited(_profileService.recordProfileView(
+              token: _sessionToken!,
+              targetId: friendId,
+            ));
+          }
           final target = _friendsTelemetry[friendId];
           if (target != null) {
             _mapController?.animateCamera(
@@ -711,6 +948,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           }
         },
         onNudgeFriend: _sendNudge,
+        onOpenProfile: _openSettings,
         onAcceptInviteCode: _acceptInviteAndNotify,
         onRemoveFriend: (friendId) async {
           final token = _sessionToken;
@@ -732,6 +970,75 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     );
   }
 
+  void _openPlaceCheckin() {
+    final pos = _myCurrentPosition;
+    final lat = pos?.latitude ?? AppConstants.defaultLat;
+    final lng = pos?.longitude ?? AppConstants.defaultLng;
+    final token = _sessionToken;
+    showSpatialSheet<void>(
+      context: context,
+      builder: (_) => PlaceCheckinSheet(
+        sessionToken: token,
+        activeHangout: _activeHangout,
+        lat: lat,
+        lng: lng,
+        savedCheckins: _hangoutService.savedCheckins,
+        onLoadNearbyPois: token == null
+            ? null
+            : () => _hangoutService.fetchNearbyPois(
+                  token: token,
+                  lat: lat,
+                  lng: lng,
+                ),
+        onSavePlace: (spotName, category) async {
+          final hangout = _activeHangout;
+          final saved = await _hangoutService.saveCheckin(
+            placeName: spotName,
+            category: category,
+            lat: lat,
+            lng: lng,
+            withFriendName: hangout?.friendName,
+            durationMinutes: hangout?.duration.inMinutes ?? 0,
+          );
+          if (token != null) {
+            if (hangout != null) {
+              unawaited(_hangoutService.shareCheckinWithFriend(
+                token: token,
+                withFriendId: hangout.friendId,
+                checkin: saved,
+              ));
+            }
+            unawaited(_hangoutService.pushCloudSync(
+              token: token,
+              scratchCells: _scratchService.exportEncodedCells(),
+            ));
+          }
+          if (mounted) {
+            setState(() {});
+            ToastService.show(
+              context,
+              message: 'Đã gắn địa điểm "$spotName" vào bản đồ!',
+              icon: Icons.add_location_alt_rounded,
+            );
+          }
+        },
+      ),
+    );
+  }
+
+  void _toggleScratchMode(bool active) {
+    if (_scratchModeActive == active) return;
+    unawaited(HapticMotionService.instance.vibrateSheetSnap());
+    setState(() => _scratchModeActive = active);
+    unawaited(_syncScratchFogLayer());
+    if (!active && _sessionToken != null) {
+      unawaited(_hangoutService.pushCloudSync(
+        token: _sessionToken!,
+        scratchCells: _scratchService.exportEncodedCells(),
+      ));
+    }
+  }
+
   void _toggleMapLayer() {
     final nextHybrid = !_isHybridMap;
     final nextStyle = nextHybrid
@@ -740,6 +1047,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     setState(() {
       _isHybridMap = nextHybrid;
       _styleLoaded = false;
+      _headingLayerReady = false;
+      _scratchLayerReady = false;
     });
     _markerService.reset();
     unawaited(_mapController?.setStyle(nextStyle));
@@ -801,6 +1110,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       statusChipText = 'Pin yếu $_batteryLevel%';
       statusChipIcon = Icons.battery_alert_rounded;
       statusChipColor = AppColors.roseAlert;
+    } else if (_locationService.ecoMode.value) {
+      statusChipText = 'GPS Tiết kiệm pin';
+      statusChipIcon = Icons.eco_rounded;
+      statusChipColor = AppColors.emeraldPulse;
     }
 
     return Scaffold(
@@ -835,13 +1148,22 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
               },
               onStyleLoadedCallback: () {
                 _styleLoaded = true;
+                _headingLayerReady = false;
+                _scratchLayerReady = false;
                 unawaited(_hideIosMapOrnaments());
                 final position = _myCurrentPosition;
                 if (position != null) _applyUserPosition(position, center: true);
+                if (_scratchModeActive) {
+                  unawaited(_syncScratchFogLayer());
+                }
                 final controller = _mapController;
                 if (controller != null) {
                   for (final data in _friendsTelemetry.values) {
-                    unawaited(_markerService.updateFriendMarker(controller, data));
+                    unawaited(_markerService.updateFriendMarker(
+                      controller,
+                      data,
+                      avatarPhoto: _friendProfiles[data.userId]?.avatarPhoto,
+                    ));
                   }
                 }
               },
@@ -966,26 +1288,72 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                     ),
                   ),
 
-                // Right Vertical Tool Rail + Compass Reset
-                Positioned(
-                  right: 14,
-                  bottom: dockBottom + 104,
-                  child: JiroFloatingActions(
-                    onSearch: () => ToastService.show(
-                      context,
-                      message: 'Khám phá khu vực xung quanh',
-                      icon: Icons.search_outlined,
+                if (_activeHangout != null && !_scratchModeActive)
+                  Positioned(
+                    top: safeAreaTop + 68,
+                    left: 16,
+                    right: 16,
+                    child: Center(
+                      child: SpringPressButton(
+                        onTap: _openPlaceCheckin,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 8),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xE60284C7), Color(0xE62563EB)],
+                            ),
+                            borderRadius: BorderRadius.circular(22),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x380284C7),
+                                blurRadius: 16,
+                                offset: Offset(0, 6),
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.place_rounded,
+                                  color: Colors.white, size: 16),
+                              const SizedBox(width: 7),
+                              Flexible(
+                                child: Text(
+                                  'Đang gần ${_activeHangout!.friendName} • Gắn địa điểm',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
-                    isHybrid: _isHybridMap,
-                    onToggleLayer: _toggleMapLayer,
-                    onRecenter: _recenterOnUser,
-                    cameraBearingDeg: _cameraBearingDeg,
-                    onResetNorth: _resetMapNorth,
                   ),
-                ),
+
+                // Right Vertical Tool Rail + Compass Reset
+                if (!_scratchModeActive)
+                  Positioned(
+                    right: 14,
+                    bottom: dockBottom + 104,
+                    child: JiroFloatingActions(
+                      onSearch: _openPlaceCheckin,
+                      isHybrid: _isHybridMap,
+                      onToggleLayer: _toggleMapLayer,
+                      onRecenter: _recenterOnUser,
+                      cameraBearingDeg: _cameraBearingDeg,
+                      onResetNorth: _resetMapNorth,
+                    ),
+                  ),
 
                 // Friend Telemetry Card (clear of right rail and bottom dock)
-                if (activeFriend != null)
+                if (activeFriend != null && !_scratchModeActive)
                   Positioned(
                     left: 16,
                     right: 78,
@@ -994,6 +1362,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                       alignment: Alignment.centerLeft,
                       child: FriendStatusCard(
                         data: activeFriend,
+                        avatarPhoto:
+                            _friendProfiles[activeFriend.userId]?.avatarPhoto,
                         darkMode: darkHud,
                         onTap: () => _mapController?.animateCamera(
                           CameraUpdate.newLatLngZoom(
@@ -1006,22 +1376,39 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                   ),
 
                 // Unified Bottom Frosted Pill Dock
-                Positioned(
-                  left: 16,
-                  right: 16,
-                  bottom: dockBottom,
-                  child: Center(
-                    child: JiroBottomActions(
-                      darkMode: darkHud,
-                      onPlaces: () => showSpringDialog<void>(
-                        context: context,
-                        builder: (_) => const ScratchMapDialog(),
+                if (!_scratchModeActive)
+                  Positioned(
+                    left: 16,
+                    right: 16,
+                    bottom: dockBottom,
+                    child: Center(
+                      child: ValueListenableBuilder<int>(
+                        valueListenable: ChatHistoryService.instance.version,
+                        builder: (context, _, __) {
+                          return JiroBottomActions(
+                            darkMode: darkHud,
+                            unreadChats: ChatHistoryService.instance.totalUnread,
+                            onPlaces: () => _toggleScratchMode(true),
+                            onChat: () => _openChat(),
+                            onFriends: _openFriends,
+                          );
+                        },
                       ),
-                      onChat: _openChat,
-                      onFriends: _openFriends,
                     ),
                   ),
-                ),
+
+                if (_scratchModeActive)
+                  Positioned.fill(
+                    child: ScratchMapHud(
+                      stats: _scratchService.computeStats(
+                        centerLat: _myCurrentPosition?.latitude,
+                      ),
+                      profile: _myProfile,
+                      userId: _config.myId,
+                      onClose: () => _toggleScratchMode(false),
+                      onRecenter: _recenterOnUser,
+                    ),
+                  ),
               ],
             ),
           ),

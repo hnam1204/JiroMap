@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 class AvatarPalette {
@@ -18,17 +20,48 @@ class AvatarPalette {
 }
 
 class UserProfile {
+  static const List<String> statusPresets = [
+    'Đang đi học',
+    'Chạy xe',
+    'Ở quán cà phê',
+    'Rảnh rỗi',
+  ];
+
   final String? nickname;
   final int avatarColor;
+  final String? avatarPhoto;
+  final String? statusText;
 
   const UserProfile({
     this.nickname,
     this.avatarColor = 0,
+    this.avatarPhoto,
+    this.statusText,
   });
+
+  String? get cleanStatusText {
+    final trimmed = statusText?.trim() ?? '';
+    return trimmed.isEmpty ? null : trimmed;
+  }
 
   String? get cleanNickname {
     final trimmed = nickname?.trim() ?? '';
     return trimmed.isEmpty ? null : trimmed;
+  }
+
+  bool get hasPhoto => avatarPhoto != null && avatarPhoto!.isNotEmpty;
+
+  Uint8List? decodePhotoBytes() => decodeDataUri(avatarPhoto);
+
+  static Uint8List? decodeDataUri(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final comma = raw.indexOf(',');
+      final payload = comma >= 0 ? raw.substring(comma + 1) : raw;
+      return base64Decode(payload);
+    } catch (_) {
+      return null;
+    }
   }
 
   String displayNameOr(String fallbackId) => cleanNickname ?? fallbackId;
@@ -48,10 +81,19 @@ class UserProfile {
         .toUpperCase();
   }
 
-  UserProfile copyWith({String? nickname, int? avatarColor}) {
+  UserProfile copyWith({
+    String? nickname,
+    int? avatarColor,
+    String? avatarPhoto,
+    String? statusText,
+    bool clearPhoto = false,
+    bool clearStatus = false,
+  }) {
     return UserProfile(
       nickname: nickname ?? this.nickname,
       avatarColor: avatarColor ?? this.avatarColor,
+      avatarPhoto: clearPhoto ? null : (avatarPhoto ?? this.avatarPhoto),
+      statusText: clearStatus ? null : (statusText ?? this.statusText),
     );
   }
 }

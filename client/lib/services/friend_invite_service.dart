@@ -8,12 +8,14 @@ class FriendInviteBundle {
   final String inviteUrl;
   final String deepLink;
   final List<String> friendIds;
+  final int profileViews;
 
   const FriendInviteBundle({
     required this.code,
     required this.inviteUrl,
     required this.deepLink,
     required this.friendIds,
+    this.profileViews = 0,
   });
 
   factory FriendInviteBundle.fromJson(Map<String, dynamic> json) {
@@ -25,6 +27,46 @@ class FriendInviteBundle {
           .map((e) => e.toString())
           .where((id) => id.isNotEmpty)
           .toList(),
+      profileViews: (json['profileViews'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class SuggestedFriendItem {
+  final String userId;
+  final String? nickname;
+  final int avatarColor;
+  final String? avatarPhoto;
+  final String? statusText;
+  final int mutualCount;
+
+  const SuggestedFriendItem({
+    required this.userId,
+    this.nickname,
+    this.avatarColor = 0,
+    this.avatarPhoto,
+    this.statusText,
+    required this.mutualCount,
+  });
+
+  String get displayLabel {
+    final clean = nickname?.trim() ?? '';
+    return clean.isNotEmpty ? clean : userId;
+  }
+
+  factory SuggestedFriendItem.fromJson(Map<String, dynamic> json) {
+    final rawName = json['nickname']?.toString().trim();
+    final rawPhoto = json['avatarPhoto']?.toString().trim();
+    final rawStatus = json['statusText']?.toString().trim();
+    return SuggestedFriendItem(
+      userId: json['userId']?.toString() ?? '',
+      nickname: (rawName != null && rawName.isNotEmpty) ? rawName : null,
+      avatarColor: (json['avatarColor'] as num?)?.toInt() ?? 0,
+      avatarPhoto:
+          (rawPhoto != null && rawPhoto.isNotEmpty) ? rawPhoto : null,
+      statusText:
+          (rawStatus != null && rawStatus.isNotEmpty) ? rawStatus : null,
+      mutualCount: (json['mutualCount'] as num?)?.toInt() ?? 1,
     );
   }
 }
@@ -33,6 +75,8 @@ class FriendPeerSummary {
   final String userId;
   final String? nickname;
   final int avatarColor;
+  final String? avatarPhoto;
+  final String? statusText;
   final bool online;
   final TelemetryData? telemetry;
 
@@ -40,6 +84,8 @@ class FriendPeerSummary {
     required this.userId,
     this.nickname,
     this.avatarColor = 0,
+    this.avatarPhoto,
+    this.statusText,
     required this.online,
     this.telemetry,
   });
@@ -52,10 +98,16 @@ class FriendPeerSummary {
   factory FriendPeerSummary.fromJson(Map<String, dynamic> json) {
     final rawTelemetry = json['telemetry'];
     final rawName = json['nickname']?.toString().trim();
+    final rawPhoto = json['avatarPhoto']?.toString().trim();
+    final rawStatus = json['statusText']?.toString().trim();
     return FriendPeerSummary(
       userId: json['userId']?.toString() ?? '',
       nickname: (rawName != null && rawName.isNotEmpty) ? rawName : null,
       avatarColor: (json['avatarColor'] as num?)?.toInt() ?? 0,
+      avatarPhoto:
+          (rawPhoto != null && rawPhoto.isNotEmpty) ? rawPhoto : null,
+      statusText:
+          (rawStatus != null && rawStatus.isNotEmpty) ? rawStatus : null,
       online: json['online'] == true,
       telemetry: rawTelemetry is Map<String, dynamic>
           ? TelemetryData.fromJson(rawTelemetry)
@@ -69,6 +121,8 @@ class AcceptInviteResult {
   final String? friendId;
   final String? friendNickname;
   final int friendAvatarColor;
+  final String? friendAvatarPhoto;
+  final String? friendStatusText;
   final List<String> friendIds;
   final TelemetryData? friendTelemetry;
   final String? error;
@@ -78,6 +132,8 @@ class AcceptInviteResult {
     this.friendId,
     this.friendNickname,
     this.friendAvatarColor = 0,
+    this.friendAvatarPhoto,
+    this.friendStatusText,
     this.friendIds = const [],
     this.friendTelemetry,
     this.error,
@@ -151,12 +207,18 @@ class FriendInviteService {
 
       final rawTelemetry = data['friendTelemetry'];
       final rawName = data['friendNickname']?.toString().trim();
+      final rawPhoto = data['friendAvatarPhoto']?.toString().trim();
+      final rawStatus = data['friendStatusText']?.toString().trim();
       return AcceptInviteResult(
         ok: true,
         friendId: data['friendId']?.toString(),
         friendNickname:
             (rawName != null && rawName.isNotEmpty) ? rawName : null,
         friendAvatarColor: (data['friendAvatarColor'] as num?)?.toInt() ?? 0,
+        friendAvatarPhoto:
+            (rawPhoto != null && rawPhoto.isNotEmpty) ? rawPhoto : null,
+        friendStatusText:
+            (rawStatus != null && rawStatus.isNotEmpty) ? rawStatus : null,
         friendIds: (data['friends'] as List<dynamic>? ?? const [])
             .map((e) => e.toString())
             .where((id) => id.isNotEmpty)
@@ -211,5 +273,76 @@ class FriendInviteService {
         .map((e) => e.toString())
         .where((id) => id.isNotEmpty)
         .toList();
+  }
+
+  Future<List<SuggestedFriendItem>> fetchSuggestions({
+    required String token,
+  }) async {
+    try {
+      final response = await http
+          .post(
+            AppConstants.friendsSuggestionsEndpoint,
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({'token': token}),
+          )
+          .timeout(const Duration(seconds: 6));
+      if (response.statusCode != 200) return const [];
+      final data =
+          jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+      return (data['suggestions'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(SuggestedFriendItem.fromJson)
+          .where((e) => e.userId.isNotEmpty)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<AcceptInviteResult> connectSuggestion({
+    required String token,
+    required String targetId,
+  }) async {
+    try {
+      final response = await http
+          .post(
+            AppConstants.friendsConnectSuggestionEndpoint,
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({'token': token, 'targetId': targetId}),
+          )
+          .timeout(const Duration(seconds: 8));
+      final data =
+          jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+      if (response.statusCode != 200) {
+        return AcceptInviteResult(
+          ok: false,
+          error: data['error']?.toString() ?? 'Không thể kết bạn.',
+        );
+      }
+      final rawTelemetry = data['friendTelemetry'];
+      final rawName = data['friendNickname']?.toString().trim();
+      final rawPhoto = data['friendAvatarPhoto']?.toString().trim();
+      final rawStatus = data['friendStatusText']?.toString().trim();
+      return AcceptInviteResult(
+        ok: true,
+        friendId: data['friendId']?.toString(),
+        friendNickname:
+            (rawName != null && rawName.isNotEmpty) ? rawName : null,
+        friendAvatarColor: (data['friendAvatarColor'] as num?)?.toInt() ?? 0,
+        friendAvatarPhoto:
+            (rawPhoto != null && rawPhoto.isNotEmpty) ? rawPhoto : null,
+        friendStatusText:
+            (rawStatus != null && rawStatus.isNotEmpty) ? rawStatus : null,
+        friendIds: (data['friends'] as List<dynamic>? ?? const [])
+            .map((e) => e.toString())
+            .where((id) => id.isNotEmpty)
+            .toList(),
+        friendTelemetry: rawTelemetry is Map<String, dynamic>
+            ? TelemetryData.fromJson(rawTelemetry)
+            : null,
+      );
+    } catch (e) {
+      return AcceptInviteResult(ok: false, error: 'Lỗi kết nối: $e');
+    }
   }
 }

@@ -9,6 +9,7 @@ class HapticMotionService {
   static final HapticMotionService instance = HapticMotionService._();
 
   static const _prefKey = 'jiromap.strong_motion_enabled';
+  static const _coreHapticsChannel = MethodChannel('jiromap/core_haptics');
 
   final ValueNotifier<bool> strongMotionEnabled = ValueNotifier<bool>(true);
   bool _initialized = false;
@@ -84,16 +85,46 @@ class HapticMotionService {
     );
   }
 
+  Future<void> vibratePing() async {
+    if (!strongMotionEnabled.value) {
+      await selection();
+      return;
+    }
+    if (await _tryIosCoreHaptic('ping')) return;
+    await _runPattern(
+      pattern: const [0, 28, 38, 38],
+      intensities: const [0, 145, 0, 210],
+      sharpness: 1.0,
+      fallback: selection,
+    );
+  }
+
+  Future<void> vibrateSheetSnap() async {
+    if (!strongMotionEnabled.value) {
+      await selection();
+      return;
+    }
+    if (await _tryIosCoreHaptic('snap')) return;
+    await _runPattern(
+      pattern: const [0, 18],
+      intensities: const [0, 115],
+      sharpness: 0.9,
+      fallback: selection,
+    );
+  }
+
   Future<void> vibrateProximity() async {
     if (!strongMotionEnabled.value) {
       await tapMedium();
       return;
     }
+    if (await _tryIosCoreHaptic('heartbeat')) return;
+    // Smooth double-heartbeat cadence so proximity alerts don't startle while riding.
     await _runPattern(
-      pattern: const [0, 120, 75, 180],
-      intensities: const [0, 210, 0, 255],
-      sharpness: 0.7,
-      fallback: impactHeavy,
+      pattern: const [0, 52, 95, 82],
+      intensities: const [0, 155, 0, 215],
+      sharpness: 0.65,
+      fallback: tapMedium,
     );
   }
 
@@ -102,12 +133,26 @@ class HapticMotionService {
       await tapMedium();
       return;
     }
+    if (await _tryIosCoreHaptic('nudge_bump')) return;
     await _runPattern(
       pattern: const [0, 160, 55, 220, 55, 300],
       intensities: const [0, 225, 0, 255, 0, 255],
       sharpness: 1.0,
       fallback: _fallbackTripleImpact,
     );
+  }
+
+  Future<bool> _tryIosCoreHaptic(String patternName) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return false;
+    try {
+      final played = await _coreHapticsChannel.invokeMethod<bool>(
+        'playPattern',
+        {'pattern': patternName},
+      );
+      return played == true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> _fallbackTripleImpact() async {

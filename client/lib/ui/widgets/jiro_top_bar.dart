@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../models/user_profile.dart';
+import 'avatar_badge.dart';
 import 'tactile_motion.dart';
 
 class JiroTopBar extends StatelessWidget {
@@ -32,7 +33,6 @@ class JiroTopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final initials = UserProfile.initialsFrom(profile.nickname);
     final gradColors = AvatarPalette.colorsFor(profile.avatarColor);
 
     return SafeArea(
@@ -97,44 +97,23 @@ class JiroTopBar extends StatelessWidget {
                     child: Stack(
                       clipBehavior: Clip.none,
                       children: [
-                        Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: LinearGradient(
-                              colors: gradColors,
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.85),
-                              width: 1.6,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: gradColors.first.withValues(alpha: 0.32),
-                                blurRadius: 14,
-                                offset: const Offset(0, 6),
-                              ),
-                            ],
+                        JiroAvatarBadge(
+                          nickname: profile.nickname,
+                          avatarColor: profile.avatarColor,
+                          avatarPhoto: profile.avatarPhoto,
+                          size: 48,
+                          fontSize: 15,
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.85),
+                            width: 1.6,
                           ),
-                          child: Center(
-                            child: initials != null
-                                ? Text(
-                                    initials,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w900,
-                                    ),
-                                  )
-                                : const Icon(
-                                    Icons.person_rounded,
-                                    color: Colors.white,
-                                    size: 24,
-                                  ),
-                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: gradColors.first.withValues(alpha: 0.32),
+                              blurRadius: 14,
+                              offset: const Offset(0, 6),
+                            ),
+                          ],
                         ),
                         Positioned(
                           right: -1,
