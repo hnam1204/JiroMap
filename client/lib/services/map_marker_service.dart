@@ -103,11 +103,11 @@ class MapMarkerService {
           SymbolOptions(
             geometry: pos,
             iconImage: hasIconImage ? imageKey : null,
-            iconSize: hasIconImage ? 0.56 : null,
+            iconSize: hasIconImage ? 0.90 : null,
             iconAnchor: hasIconImage ? 'bottom' : null,
             textField: badgeText,
             textOffset: hasIconImage
-                ? const Offset(0, 0.95)
+                ? const Offset(0, 1.45)
                 : const Offset(0, -2.3),
           ),
         );
@@ -131,7 +131,7 @@ class MapMarkerService {
     final symbol = await controller.addSymbol(SymbolOptions(
       geometry: pos,
       iconImage: hasIconImage ? imageKey : null,
-      iconSize: hasIconImage ? 0.56 : null,
+      iconSize: hasIconImage ? 0.90 : null,
       iconAnchor: hasIconImage ? 'bottom' : null,
       textField: badgeText,
       fontNames: const ['Noto Sans Regular'],
@@ -140,7 +140,7 @@ class MapMarkerService {
       textHaloColor: '#FFFFFF',
       textHaloWidth: 2.2,
       textOffset: hasIconImage
-          ? const Offset(0, 0.95)
+          ? const Offset(0, 1.45)
           : const Offset(0, -2.3),
     ));
 
@@ -364,10 +364,7 @@ class MapMarkerService {
   }) async {
     final pos = LatLng(lat, lng);
     final existing = _selfMarker;
-    final labelName = profile.displayNameOr('Bạn');
-    final badgeText = speedKmh >= 5.0
-        ? '$labelName\n${speedKmh.toInt()} km/h'
-        : labelName;
+    final badgeText = speedKmh >= 5.0 ? '${speedKmh.toInt()} km/h' : '';
     final sig =
         '${profile.displayNameOr(fallbackId)}|${profile.avatarColor}|${profile.avatarPhoto?.hashCode ?? 0}';
     const imageKey = 'jm_avatar_self';
@@ -399,11 +396,11 @@ class MapMarkerService {
           SymbolOptions(
             geometry: pos,
             iconImage: hasIconImage ? imageKey : null,
-            iconSize: hasIconImage ? 0.56 : null,
+            iconSize: hasIconImage ? 0.90 : null,
             iconAnchor: hasIconImage ? 'bottom' : null,
             textField: badgeText,
             textOffset: hasIconImage
-                ? const Offset(0, 0.95)
+                ? const Offset(0, 1.45)
                 : const Offset(0, -2.35),
           ),
         );
@@ -417,7 +414,7 @@ class MapMarkerService {
     final symbol = await controller.addSymbol(SymbolOptions(
       geometry: pos,
       iconImage: imageKey,
-      iconSize: 0.56,
+      iconSize: 0.90,
       iconAnchor: 'bottom',
       textField: badgeText,
       fontNames: const ['Noto Sans Regular'],
@@ -425,7 +422,7 @@ class MapMarkerService {
       textColor: '#0F172A',
       textHaloColor: '#FFFFFF',
       textHaloWidth: 2.2,
-      textOffset: const Offset(0, 0.95),
+      textOffset: const Offset(0, 1.45),
     ));
     _selfMarker = _FriendMarkerHandle(
       symbol: symbol,

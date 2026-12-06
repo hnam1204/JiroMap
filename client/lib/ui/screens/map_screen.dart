@@ -55,7 +55,6 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   static const _headingLayerId = 'jiromap-heading-cone-layer';
   static const _selfPuckSourceId = 'jiromap-self-puck-src';
   static const _selfHaloLayerId = 'jiromap-self-halo-layer';
-  static const _selfCoreLayerId = 'jiromap-self-core-layer';
   static const _visitedPinsSourceId = 'jiromap-visited-pins-src';
   static const _visitedPinsCircleLayerId = 'jiromap-visited-pins-circle-layer';
   static const _visitedPinsLabelLayerId = 'jiromap-visited-pins-label-layer';
@@ -587,22 +586,11 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           _selfHaloLayerId,
           const CircleLayerProperties(
             circleColor: '#38BDF8',
-            circleRadius: 21.0,
-            circleOpacity: 0.22,
+            circleRadius: 15.0,
+            circleOpacity: 0.18,
             circleStrokeColor: '#38BDF8',
-            circleStrokeWidth: 1.4,
-            circleStrokeOpacity: 0.48,
-            circlePitchAlignment: 'map',
-          ),
-        );
-        await controller.addCircleLayer(
-          _selfPuckSourceId,
-          _selfCoreLayerId,
-          const CircleLayerProperties(
-            circleColor: '#2563EB',
-            circleRadius: 8.0,
-            circleStrokeColor: '#FFFFFF',
-            circleStrokeWidth: 3.0,
+            circleStrokeWidth: 1.2,
+            circleStrokeOpacity: 0.42,
             circlePitchAlignment: 'map',
           ),
         );
@@ -639,10 +627,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
             _selfHaloLayerId,
             const CircleLayerProperties(
               circleColor: '#38BDF8',
-              circleRadius: 21.0,
-              circleOpacity: 0.22,
+              circleRadius: 15.0,
+              circleOpacity: 0.18,
               circleStrokeColor: '#38BDF8',
-              circleStrokeOpacity: 0.48,
+              circleStrokeOpacity: 0.42,
             ),
           ));
         }
@@ -664,10 +652,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           _selfHaloLayerId,
           CircleLayerProperties(
             circleColor: '#10B981',
-            circleRadius: _selfPulseExpanded ? 31.0 : 21.0,
-            circleOpacity: _selfPulseExpanded ? 0.38 : 0.16,
+            circleRadius: _selfPulseExpanded ? 25.0 : 15.0,
+            circleOpacity: _selfPulseExpanded ? 0.34 : 0.14,
             circleStrokeColor: '#10B981',
-            circleStrokeOpacity: _selfPulseExpanded ? 0.65 : 0.35,
+            circleStrokeOpacity: _selfPulseExpanded ? 0.60 : 0.32,
           ),
         ));
       },
@@ -1935,9 +1923,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
               logoViewMargins: const math.Point<num>(-1000, -1000),
               onCameraMove: _updateBearingFromCamera,
               locationSource: const ManualLocationSource(),
-              myLocationEnabled: true,
-              // GPS mode is unsupported on iOS; the normal puck still renders
-              // the live accuracy radar on every supported platform.
+              myLocationEnabled: false,
               myLocationRenderMode: MyLocationRenderMode.normal,
               onMapCreated: (c) {
                 _mapController = c;
