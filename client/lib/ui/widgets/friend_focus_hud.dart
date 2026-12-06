@@ -262,11 +262,17 @@ class _FriendFocusHudState extends State<FriendFocusHud> {
                             ),
                           ),
                           Text(
-                            ' • ${data.battery}% pin',
+                            data.battery <= 15
+                                ? ' • Pin yếu ${data.battery}%'
+                                : ' • ${data.battery}% pin',
                             style: TextStyle(
-                              color: muted,
+                              color: data.battery <= 15
+                                  ? AppColors.roseAlert
+                                  : muted,
                               fontSize: 12,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: data.battery <= 15
+                                  ? FontWeight.w800
+                                  : FontWeight.w700,
                             ),
                           ),
                         ],

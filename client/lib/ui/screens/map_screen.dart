@@ -1903,11 +1903,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     String? statusChipText;
     IconData? statusChipIcon;
     Color? statusChipColor;
-    if (_batteryLevel <= 15) {
-      statusChipText = 'Pin yếu $_batteryLevel%';
-      statusChipIcon = Icons.battery_alert_rounded;
-      statusChipColor = AppColors.roseAlert;
-    } else if (_locationService.ecoMode.value) {
+    if (_locationService.ecoMode.value) {
       statusChipText = 'GPS Tiết kiệm pin';
       statusChipIcon = Icons.eco_rounded;
       statusChipColor = AppColors.emeraldPulse;
@@ -2046,75 +2042,6 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                     left: 16,
                     right: 16,
                     child: activeTopBanner,
-                  ),
-
-                // Live self speed pill (km/h)
-                if (_myCurrentPosition != null &&
-                    !_scratchModeActive &&
-                    focusedFriend == null)
-                  Positioned(
-                    top: safeAreaTop +
-                        (hasSubRow ? 104 : 72) +
-                        (activeTopBanner != null ? 58 : 0),
-                    left: 16,
-                    child: IgnorePointer(
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 220),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 11,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: darkHud
-                              ? const Color(0xCC0F172A)
-                              : const Color(0xEBF8FAFC),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: _mySpeedKmh >= 4.0
-                                ? AppColors.emeraldPulse.withValues(alpha: 0.55)
-                                : (darkHud
-                                    ? const Color(0x33FFFFFF)
-                                    : const Color(0x330F172A)),
-                          ),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x1E0F172A),
-                              blurRadius: 12,
-                              offset: Offset(0, 4),
-                            ),
-                          ],
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 7,
-                              height: 7,
-                              decoration: BoxDecoration(
-                                color: _mySpeedKmh >= 4.0
-                                    ? AppColors.emeraldPulse
-                                    : AppColors.accentBlue,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              '${_mySpeedKmh.toInt()} km/h',
-                              style: TextStyle(
-                                color: darkHud
-                                    ? Colors.white
-                                    : const Color(0xFF0F172A),
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
                   ),
 
                 // Right Vertical Tool Rail + Compass Reset

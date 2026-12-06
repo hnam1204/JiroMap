@@ -78,7 +78,7 @@ void main() {
           ),
         ),
       );
-      expect(find.text('JIRO MAP'), findsOneWidget);
+      expect(find.text('JIRO MAP'), findsNothing);
       expect(find.byIcon(Icons.person_rounded), findsOneWidget);
       expect(find.byIcon(Icons.school_outlined), findsNothing);
       expect(find.byIcon(Icons.school_rounded), findsNothing);

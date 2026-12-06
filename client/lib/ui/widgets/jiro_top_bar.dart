@@ -53,13 +53,6 @@ class JiroTopBar extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                onBrandTap != null
-                    ? SpringPressButton(
-                        pressedScale: 0.94,
-                        onTap: onBrandTap,
-                        child: _BrandPill(darkMode: darkMode),
-                      )
-                    : _BrandPill(darkMode: darkMode),
                 const Spacer(),
                 Stack(
                   clipBehavior: Clip.none,
@@ -234,38 +227,6 @@ class JiroTopBar extends StatelessWidget {
             ],
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _BrandPill extends StatelessWidget {
-  final bool darkMode;
-
-  const _BrandPill({required this.darkMode});
-
-  @override
-  Widget build(BuildContext context) {
-    return GlassSurface(
-      borderRadius: BorderRadius.circular(AppTokens.pillRadius),
-      blurSigma: 14,
-      darkMode: darkMode,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Image.asset('assets/branding/app_icon.png', width: 22, height: 22),
-          const SizedBox(width: 8),
-          Text(
-            'JIRO MAP',
-            style: TextStyle(
-              color: darkMode ? AppTokens.textWhite : AppTokens.textPrimary,
-              fontSize: 12,
-              fontWeight: FontWeight.w900,
-              letterSpacing: 1.1,
-            ),
-          ),
-        ],
       ),
     );
   }
