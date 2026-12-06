@@ -6,6 +6,7 @@ import '../../models/user_profile.dart';
 import '../../services/chat_history_service.dart';
 import '../../services/haptic_motion_service.dart';
 import 'avatar_badge.dart';
+import 'jiro_icons.dart';
 import 'tactile_motion.dart';
 
 class QuickAction {
@@ -596,7 +597,7 @@ class _ChatSheetState extends State<ChatSheet> {
               if (widget.onNudgeFriend != null)
                 IconButton(
                   tooltip: 'Huých rung',
-                  icon: const Icon(Icons.vibration_rounded,
+                  icon: const JiroShockwaveNudgeIcon(
                       color: AppColors.accentBlue, size: 20),
                   onPressed: () => widget.onNudgeFriend!(peerId),
                 ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../services/haptic_motion_service.dart';
+import 'jiro_icons.dart';
 import 'tactile_motion.dart';
 
 class JiroBottomActions extends StatelessWidget {
@@ -21,6 +22,7 @@ class JiroBottomActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tabFg = darkMode ? AppTokens.textWhite : AppTokens.textPrimary;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 332),
       child: Stack(
@@ -36,14 +38,14 @@ class JiroBottomActions extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 _DockTabAction(
-                  icon: Icons.map_outlined,
+                  icon: JiroMapFoldIcon(color: tabFg, size: 22),
                   label: 'Khám phá',
                   darkMode: darkMode,
                   onTap: onPlaces,
                 ),
                 const SizedBox(width: 78),
                 _DockTabAction(
-                  icon: Icons.groups_outlined,
+                  icon: JiroBeaconGroupIcon(color: tabFg, size: 22),
                   label: 'Bạn bè',
                   darkMode: darkMode,
                   onTap: onFriends,
@@ -91,10 +93,11 @@ class JiroBottomActions extends StatelessWidget {
                               ),
                             ],
                           ),
-                          child: const Icon(
-                            Icons.chat_bubble_outline_rounded,
-                            color: Colors.white,
-                            size: 27,
+                          child: const Center(
+                            child: JiroChatDuoIcon(
+                              color: Colors.white,
+                              size: 27,
+                            ),
                           ),
                         ),
                         if (unreadChats > 0)
@@ -149,7 +152,7 @@ class JiroBottomActions extends StatelessWidget {
 }
 
 class _DockTabAction extends StatelessWidget {
-  final IconData icon;
+  final Widget icon;
   final String label;
   final bool darkMode;
   final VoidCallback onTap;
@@ -176,7 +179,7 @@ class _DockTabAction extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, color: fg, size: 22),
+              icon,
               const SizedBox(height: 3),
               Text(
                 label,

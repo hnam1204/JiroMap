@@ -9,6 +9,7 @@ import '../../services/contacts_service.dart';
 import '../../services/haptic_motion_service.dart';
 import '../../services/location_service.dart';
 import '../../services/notification_permission_service.dart';
+import '../widgets/jiro_icons.dart';
 import '../widgets/tactile_motion.dart';
 import 'map_screen.dart';
 
@@ -978,7 +979,7 @@ class _PermissionReactorIntroState extends State<PermissionReactorIntro>
                               key: _cardKeys[0],
                               controller: _cardShakes[0],
                               child: _AnimatedPermissionCard(
-                                icon: Icons.near_me_rounded,
+                                step: 0,
                                 title: '1. Vị trí GPS',
                                 detail: _isLocationGranted
                                     ? 'Đã khóa vị trí trực tiếp trên bản đồ.'
@@ -1002,7 +1003,7 @@ class _PermissionReactorIntroState extends State<PermissionReactorIntro>
                               key: _cardKeys[1],
                               controller: _cardShakes[1],
                               child: _AnimatedPermissionCard(
-                                icon: Icons.notifications_active_rounded,
+                                step: 1,
                                 title: '2. Thông báo & Huých',
                                 detail: _isNotifGranted
                                     ? 'Sẵn sàng nhận tin nhắn và cảnh báo < 200m.'
@@ -1024,7 +1025,7 @@ class _PermissionReactorIntroState extends State<PermissionReactorIntro>
                               key: _cardKeys[2],
                               controller: _cardShakes[2],
                               child: _AnimatedPermissionCard(
-                                icon: Icons.contacts_outlined,
+                                step: 2,
                                 title: '3. Tìm bạn qua Danh bạ',
                                 detail: _contactsGranted
                                     ? 'Đã sẵn sàng tìm người quen đang dùng Jiro Map.'
@@ -1046,7 +1047,7 @@ class _PermissionReactorIntroState extends State<PermissionReactorIntro>
                               key: _cardKeys[3],
                               controller: _cardShakes[3],
                               child: _AnimatedPermissionCard(
-                                icon: Icons.public_rounded,
+                                step: 3,
                                 title: '4. Vị trí nền (Always)',
                                 detail: _alwaysLocationGranted
                                     ? 'Đang duy trì vị trí khi khóa màn hình.'
@@ -1230,7 +1231,7 @@ class _ReactorCorePainter extends CustomPainter {
 }
 
 class _AnimatedPermissionCard extends StatelessWidget {
-  final IconData icon;
+  final int step;
   final String title;
   final String detail;
   final String state;
@@ -1239,7 +1240,7 @@ class _AnimatedPermissionCard extends StatelessWidget {
   final VoidCallback onTap;
 
   const _AnimatedPermissionCard({
-    required this.icon,
+    required this.step,
     required this.title,
     required this.detail,
     required this.state,
@@ -1307,14 +1308,16 @@ class _AnimatedPermissionCard extends StatelessWidget {
                               : const Color(0x1AFFFFFF),
                       borderRadius: BorderRadius.circular(13),
                     ),
-                    child: Icon(
-                      icon,
-                      color: active
-                          ? AppColors.emeraldPulse
-                          : isCurrentStep
-                              ? AppColors.skyGlow
-                              : Colors.white70,
-                      size: 21,
+                    child: Center(
+                      child: JiroPermissionGlyph(
+                        step: step,
+                        color: active
+                            ? AppColors.emeraldPulse
+                            : isCurrentStep
+                                ? AppColors.skyGlow
+                                : Colors.white70,
+                        size: 22,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 12),

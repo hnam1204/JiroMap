@@ -3,17 +3,16 @@ import '../../core/constants/app_colors.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../services/hangout_checkin_service.dart';
 import '../../services/haptic_motion_service.dart';
+import 'jiro_icons.dart';
 import 'tactile_motion.dart';
 
 class _PlacePreset {
   final String label;
   final String category;
-  final IconData icon;
 
   const _PlacePreset({
     required this.label,
     required this.category,
-    required this.icon,
   });
 }
 
@@ -43,26 +42,10 @@ class PlaceCheckinSheet extends StatefulWidget {
 
 class _PlaceCheckinSheetState extends State<PlaceCheckinSheet> {
   static const List<_PlacePreset> _presets = [
-    _PlacePreset(
-      label: 'Quán cà phê',
-      category: 'cafe',
-      icon: Icons.local_cafe_rounded,
-    ),
-    _PlacePreset(
-      label: 'Ăn uống',
-      category: 'food',
-      icon: Icons.restaurant_rounded,
-    ),
-    _PlacePreset(
-      label: 'Trường / Lớp học',
-      category: 'campus',
-      icon: Icons.school_rounded,
-    ),
-    _PlacePreset(
-      label: 'Đi chơi / Dạo phố',
-      category: 'hangout',
-      icon: Icons.celebration_rounded,
-    ),
+    _PlacePreset(label: 'Quán cà phê', category: 'cafe'),
+    _PlacePreset(label: 'Ăn uống', category: 'food'),
+    _PlacePreset(label: 'Trường / Lớp học', category: 'campus'),
+    _PlacePreset(label: 'Đi chơi / Dạo phố', category: 'hangout'),
   ];
 
   final TextEditingController _nameController = TextEditingController();
@@ -112,18 +95,18 @@ class _PlaceCheckinSheetState extends State<PlaceCheckinSheet> {
     if (mounted) Navigator.pop(context);
   }
 
-  IconData _iconForCategory(String category) {
+  Color _colorForCategory(String category) {
     switch (category) {
       case 'cafe':
-        return Icons.local_cafe_rounded;
+        return const Color(0xFFF59E0B);
       case 'food':
-        return Icons.restaurant_rounded;
+        return AppColors.roseAlert;
       case 'campus':
-        return Icons.school_rounded;
+        return AppColors.accentBlue;
       case 'hangout':
-        return Icons.celebration_rounded;
+        return const Color(0xFF8B5CF6);
       default:
-        return Icons.place_rounded;
+        return AppColors.emeraldPulse;
     }
   }
 
@@ -327,8 +310,22 @@ class _PlaceCheckinSheetState extends State<PlaceCheckinSheet> {
                         ),
                         child: Row(
                           children: [
-                            Icon(_iconForCategory(poi.category),
-                                size: 20, color: AppColors.accentBlue),
+                            Container(
+                              width: 32,
+                              height: 32,
+                              decoration: BoxDecoration(
+                                color: _colorForCategory(poi.category)
+                                    .withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Center(
+                                child: JiroCategoryGlyph(
+                                  category: poi.category,
+                                  color: _colorForCategory(poi.category),
+                                  size: 18,
+                                ),
+                              ),
+                            ),
                             const SizedBox(width: 10),
                             Expanded(
                               child: Column(
@@ -406,12 +403,21 @@ class _PlaceCheckinSheetState extends State<PlaceCheckinSheet> {
                       ),
                       child: Row(
                         children: [
-                          Icon(
-                            preset.icon,
-                            size: 20,
-                            color: selected
-                                ? AppColors.accentBlue
-                                : AppColors.textMuted,
+                          Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: _colorForCategory(preset.category)
+                                  .withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Center(
+                              child: JiroCategoryGlyph(
+                                category: preset.category,
+                                color: _colorForCategory(preset.category),
+                                size: 18,
+                              ),
+                            ),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
@@ -460,8 +466,11 @@ class _PlaceCheckinSheetState extends State<PlaceCheckinSheet> {
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.bookmark_rounded,
-                            size: 16, color: AppColors.emeraldPulse),
+                        JiroCategoryGlyph(
+                          category: item.category,
+                          color: _colorForCategory(item.category),
+                          size: 18,
+                        ),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Column(

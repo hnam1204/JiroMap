@@ -14,6 +14,7 @@ import '../../services/location_service.dart';
 import '../../services/notification_permission_service.dart';
 import '../../services/profile_service.dart';
 import 'avatar_badge.dart';
+import 'jiro_icons.dart';
 import 'tactile_motion.dart';
 
 class SettingsDialog extends StatefulWidget {
@@ -579,7 +580,7 @@ class _SettingsDialogState extends State<SettingsDialog>
                     ),
                     const SizedBox(height: 8),
                     _PermissionRow(
-                      icon: Icons.near_me_rounded,
+                      step: 0,
                       title: 'Vị trí khi dùng app',
                       statusText: !locWhileInUse
                           ? 'Chưa bật'
@@ -594,7 +595,7 @@ class _SettingsDialogState extends State<SettingsDialog>
                     ),
                     const SizedBox(height: 6),
                     _PermissionRow(
-                      icon: Icons.public_rounded,
+                      step: 3,
                       title: 'Vị trí nền (Always)',
                       statusText: locAlways ? 'Đã bật' : 'Chưa bật',
                       ok: locAlways,
@@ -603,7 +604,7 @@ class _SettingsDialogState extends State<SettingsDialog>
                     ),
                     const SizedBox(height: 6),
                     _PermissionRow(
-                      icon: Icons.notifications_rounded,
+                      step: 1,
                       title: 'Thông báo & Huých',
                       statusText: notifGranted ? 'Đã bật' : 'Chưa bật',
                       ok: notifGranted,
@@ -612,7 +613,7 @@ class _SettingsDialogState extends State<SettingsDialog>
                     ),
                     const SizedBox(height: 6),
                     _PermissionRow(
-                      icon: Icons.contacts_outlined,
+                      step: 2,
                       title: 'Danh bạ tìm bạn',
                       statusText: _contactsGranted ? 'Đã bật' : 'Chưa bật',
                       ok: _contactsGranted,
@@ -806,7 +807,7 @@ class _SettingsDialogState extends State<SettingsDialog>
 }
 
 class _PermissionRow extends StatelessWidget {
-  final IconData icon;
+  final int step;
   final String title;
   final String statusText;
   final bool ok;
@@ -814,7 +815,7 @@ class _PermissionRow extends StatelessWidget {
   final VoidCallback onTap;
 
   const _PermissionRow({
-    required this.icon,
+    required this.step,
     required this.title,
     required this.statusText,
     required this.ok,
@@ -834,8 +835,11 @@ class _PermissionRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
         child: Row(
           children: [
-            Icon(icon,
-                size: 16, color: ok ? AppColors.emeraldPulse : AppColors.skyGlow),
+            JiroPermissionGlyph(
+              step: step,
+              size: 17,
+              color: ok ? AppColors.emeraldPulse : AppColors.skyGlow,
+            ),
             const SizedBox(width: 9),
             Expanded(
               child: Text(

@@ -6,6 +6,7 @@ import 'package:client/ui/widgets/connection_badge.dart';
 import 'package:client/ui/widgets/friend_status_card.dart';
 import 'package:client/ui/widgets/jiro_bottom_actions.dart';
 import 'package:client/ui/widgets/jiro_floating_actions.dart';
+import 'package:client/ui/widgets/jiro_icons.dart';
 import 'package:client/ui/widgets/jiro_top_bar.dart';
 import 'package:client/ui/widgets/tactile_motion.dart';
 
@@ -132,9 +133,13 @@ void main() {
       expect(find.text('Khám phá'), findsOneWidget);
       expect(find.text('Trò chuyện'), findsOneWidget);
       expect(find.text('Bạn bè'), findsOneWidget);
-      expect(find.byIcon(Icons.explore_rounded), findsOneWidget);
+      expect(find.byType(JiroMapFoldIcon), findsOneWidget);
+      expect(find.byType(JiroChatDuoIcon), findsOneWidget);
+      expect(find.byType(JiroBeaconGroupIcon), findsOneWidget);
+      expect(find.byType(JiroLocateRadarIcon), findsOneWidget);
+      expect(find.byType(JiroCompassNeedleIcon), findsOneWidget);
 
-      await tester.tap(find.byIcon(Icons.explore_rounded));
+      await tester.tap(find.byType(JiroCompassNeedleIcon));
       await tester.pump(const Duration(milliseconds: 120));
       expect(resetCalled, isTrue);
     });

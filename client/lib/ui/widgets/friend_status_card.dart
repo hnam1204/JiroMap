@@ -4,6 +4,7 @@ import '../../core/theme/app_tokens.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/telemetry_data.dart';
 import 'avatar_badge.dart';
+import 'jiro_icons.dart';
 import 'tactile_motion.dart';
 
 class FriendStatusCard extends StatelessWidget {
@@ -155,12 +156,11 @@ class FriendStatusCard extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.vibration_rounded,
-                        size: 14,
-                        color: darkMode
-                            ? AppColors.skyGlow
-                            : AppColors.accentBlue),
-                    const SizedBox(width: 4),
+                    JiroShockwaveNudgeIcon(
+                      size: 15,
+                      color: darkMode ? AppColors.skyGlow : AppColors.accentBlue,
+                    ),
+                    const SizedBox(width: 5),
                     Text(
                       'Huých',
                       style: TextStyle(

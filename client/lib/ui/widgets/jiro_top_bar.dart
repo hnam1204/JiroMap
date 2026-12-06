@@ -3,6 +3,7 @@ import '../../core/constants/app_colors.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../models/user_profile.dart';
 import 'avatar_badge.dart';
+import 'jiro_icons.dart';
 import 'tactile_motion.dart';
 
 class JiroTopBar extends StatelessWidget {
@@ -64,7 +65,13 @@ class JiroTopBar extends StatelessWidget {
                   clipBehavior: Clip.none,
                   children: [
                     _RoundAction(
-                      icon: Icons.notifications_outlined,
+                      icon: JiroBellPulseIcon(
+                        color: darkMode
+                            ? AppTokens.textWhite
+                            : AppTokens.textPrimary,
+                        size: 21,
+                        hasUnread: unreadNotifications > 0,
+                      ),
                       label: 'Thông báo',
                       darkMode: darkMode,
                       onTap: onNotifications,
@@ -265,7 +272,7 @@ class _BrandPill extends StatelessWidget {
 }
 
 class _RoundAction extends StatelessWidget {
-  final IconData icon;
+  final Widget icon;
   final String label;
   final bool darkMode;
   final VoidCallback onTap;
@@ -292,11 +299,7 @@ class _RoundAction extends StatelessWidget {
           child: SizedBox(
             width: AppTokens.minTouchTarget,
             height: AppTokens.minTouchTarget,
-            child: Icon(
-              icon,
-              color: darkMode ? AppTokens.textWhite : AppTokens.textPrimary,
-              size: 21,
-            ),
+            child: Center(child: icon),
           ),
         ),
       ),

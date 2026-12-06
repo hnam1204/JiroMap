@@ -2,12 +2,15 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/theme/app_tokens.dart';
+import 'jiro_icons.dart';
 import 'tactile_motion.dart';
 
 class JiroFloatingActions extends StatelessWidget {
   final VoidCallback onSearch;
   final VoidCallback onRecenter;
   final bool isHybrid;
+  final bool isLocating;
+  final bool isLocationLocked;
   final VoidCallback? onToggleLayer;
   final double cameraBearingDeg;
   final VoidCallback? onResetNorth;
@@ -17,6 +20,8 @@ class JiroFloatingActions extends StatelessWidget {
     required this.onSearch,
     required this.onRecenter,
     this.isHybrid = false,
+    this.isLocating = false,
+    this.isLocationLocked = false,
     this.onToggleLayer,
     this.cameraBearingDeg = 0.0,
     this.onResetNorth,
@@ -26,6 +31,8 @@ class JiroFloatingActions extends StatelessWidget {
   Widget build(BuildContext context) {
     final showCompass = cameraBearingDeg.abs() > 4.0 && onResetNorth != null;
     final darkMode = isHybrid;
+    final defaultFg = darkMode ? AppTokens.textWhite : AppTokens.textPrimary;
+    final locateFg = darkMode ? AppColors.skyGlow : AppColors.accentBlue;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -44,12 +51,10 @@ class JiroFloatingActions extends StatelessWidget {
                 child: SizedBox(
                   width: 46,
                   height: 46,
-                  child: Transform.rotate(
-                    angle: -cameraBearingDeg * math.pi / 180.0,
-                    child: const Icon(
-                      Icons.explore_rounded,
-                      color: AppColors.roseAlert,
-                      size: 24,
+                  child: Center(
+                    child: Transform.rotate(
+                      angle: -cameraBearingDeg * math.pi / 180.0,
+                      child: const JiroCompassNeedleIcon(size: 24),
                     ),
                   ),
                 ),
@@ -67,28 +72,31 @@ class JiroFloatingActions extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               _RailButton(
-                icon: Icons.search_rounded,
+                icon: JiroPinSparkleIcon(color: defaultFg, size: 22),
                 label: 'Tìm kiếm',
-                darkMode: darkMode,
                 onTap: onSearch,
               ),
               if (onToggleLayer != null) ...[
                 _RailDivider(darkMode: darkMode),
                 _RailButton(
-                  icon: isHybrid
-                      ? Icons.map_outlined
-                      : Icons.satellite_alt_rounded,
+                  icon: JiroLayersIcon(
+                    color: defaultFg,
+                    isHybrid: isHybrid,
+                    size: 22,
+                  ),
                   label: isHybrid ? 'Bản đồ đường phố' : 'Bản đồ vệ tinh',
-                  darkMode: darkMode,
                   onTap: onToggleLayer!,
                 ),
               ],
               _RailDivider(darkMode: darkMode),
               _RailButton(
-                icon: Icons.my_location_rounded,
+                icon: JiroLocateRadarIcon(
+                  color: locateFg,
+                  size: 22,
+                  isLocating: isLocating,
+                  isLocked: isLocationLocked,
+                ),
                 label: 'Định vị tôi',
-                darkMode: darkMode,
-                emphasized: true,
                 onTap: onRecenter,
               ),
             ],
@@ -116,26 +124,18 @@ class _RailDivider extends StatelessWidget {
 }
 
 class _RailButton extends StatelessWidget {
-  final IconData icon;
+  final Widget icon;
   final String label;
-  final bool darkMode;
-  final bool emphasized;
   final VoidCallback onTap;
 
   const _RailButton({
     required this.icon,
     required this.label,
-    required this.darkMode,
     required this.onTap,
-    this.emphasized = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    final fg = emphasized
-        ? (darkMode ? AppColors.skyGlow : AppColors.accentBlue)
-        : (darkMode ? AppTokens.textWhite : AppTokens.textPrimary);
-
     return Semantics(
       button: true,
       label: label,
@@ -145,7 +145,7 @@ class _RailButton extends StatelessWidget {
         child: SizedBox(
           width: 42,
           height: 42,
-          child: Icon(icon, color: fg, size: 22),
+          child: Center(child: icon),
         ),
       ),
     );

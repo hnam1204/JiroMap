@@ -5,6 +5,7 @@ import '../../models/user_profile.dart';
 import '../../services/haptic_motion_service.dart';
 import '../../services/scratch_map_service.dart';
 import 'avatar_badge.dart';
+import 'jiro_icons.dart';
 import 'tactile_motion.dart';
 
 class ScratchMapHud extends StatelessWidget {
@@ -212,8 +213,9 @@ class ScratchMapHud extends StatelessWidget {
                             colors: [Color(0xFF38BDF8), Color(0xFF0284C7)],
                           ),
                         ),
-                        child: const Icon(Icons.explore_rounded,
-                            color: Colors.white, size: 19),
+                        child: const Center(
+                          child: JiroMapFoldIcon(color: Colors.white, size: 19),
+                        ),
                       ),
                     ],
                   ),
@@ -229,8 +231,11 @@ class ScratchMapHud extends StatelessWidget {
                   borderRadius: BorderRadius.circular(24),
                   blurSigma: 14,
                   padding: const EdgeInsets.all(14),
-                  child: const Icon(Icons.my_location_rounded,
-                      color: AppColors.accentBlue, size: 22),
+                  child: const JiroLocateRadarIcon(
+                    color: AppColors.accentBlue,
+                    size: 22,
+                    isLocked: true,
+                  ),
                 ),
               ),
             ],

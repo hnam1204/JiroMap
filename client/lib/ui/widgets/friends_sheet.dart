@@ -10,6 +10,7 @@ import '../../services/contacts_service.dart';
 import '../../services/friend_invite_service.dart';
 import '../../services/haptic_motion_service.dart';
 import 'avatar_badge.dart';
+import 'jiro_icons.dart';
 import 'qr_scanner_dialog.dart';
 import 'tactile_motion.dart';
 
@@ -751,7 +752,7 @@ class _FriendsSheetState extends State<FriendsSheet> {
                           if (widget.onNudgeFriend != null)
                             IconButton(
                               tooltip: 'Huých rung',
-                              icon: const Icon(Icons.vibration_rounded,
+                              icon: const JiroShockwaveNudgeIcon(
                                   size: 18, color: AppColors.accentBlue),
                               onPressed: () => widget.onNudgeFriend!(fid),
                             ),

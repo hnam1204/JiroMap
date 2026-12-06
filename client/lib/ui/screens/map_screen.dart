@@ -1751,6 +1751,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                     child: JiroFloatingActions(
                       onSearch: _openPlaceCheckin,
                       isHybrid: _isHybridMap,
+                      isLocating: _isLocating,
+                      isLocationLocked: _myCurrentPosition != null,
                       onToggleLayer: _toggleMapLayer,
                       onRecenter: _recenterOnUser,
                       cameraBearingDeg: _cameraBearingDeg,
