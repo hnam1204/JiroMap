@@ -10,6 +10,7 @@ import 'package:client/services/chat_history_service.dart';
 import 'package:client/services/friend_invite_service.dart';
 import 'package:client/services/hangout_checkin_service.dart';
 import 'package:client/services/location_service.dart';
+import 'package:client/services/map_marker_service.dart';
 import 'package:client/services/profile_service.dart';
 import 'package:client/services/shake_bump_service.dart';
 import 'package:client/ui/screens/startup_screen.dart';
@@ -416,6 +417,18 @@ void main() {
     expect(merged.visitCount, 2);
     expect(service.savedCheckins, hasLength(1));
 
+    // Manual pin within 60m updates exact coordinates to the user's current position
+    final manualRepin = await service.saveCheckin(
+      placeName: 'Highlands Coffee',
+      category: 'cafe',
+      lat: detected.lat + 0.00025,
+      lng: detected.lng + 0.00025,
+      isAutoCaptured: false,
+      visitedAt: t1.add(const Duration(minutes: 46)),
+    );
+    expect(manualRepin.lat, closeTo(detected.lat + 0.00025, 1e-6));
+    expect(manualRepin.lng, closeTo(detected.lng + 0.00025, 1e-6));
+
     // Rename, GeoJSON export, delete, clearAll
     expect(await service.renamePlace(first.id, 'Highlands Nhà Thờ'), isTrue);
     expect(service.savedCheckins.first.placeName, 'Highlands Nhà Thờ');
@@ -526,6 +539,20 @@ void main() {
     );
     expect(FriendFocusHud.formatDistance(850), '850 m');
     expect(FriendFocusHud.formatDistance(5820), '5,8 km');
+    expect(
+      MapMarkerService.staleBadgeForTimestamp(
+        now.subtract(const Duration(seconds: 30)).millisecondsSinceEpoch,
+        now: now,
+      ),
+      isNull,
+    );
+    expect(
+      MapMarkerService.staleBadgeForTimestamp(
+        now.subtract(const Duration(minutes: 30)).millisecondsSinceEpoch,
+        now: now,
+      ),
+      '30 PHÚT TRƯỚC',
+    );
 
     bool closed = false;
     bool nudged = false;

@@ -1955,6 +1955,13 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                 _selfPuckLayerReady = false;
                 _visitedPinsLayerReady = false;
                 _scratchLayerReady = false;
+                final controller = _mapController;
+                if (controller != null) {
+                  unawaited(controller.setSymbolIconAllowOverlap(true));
+                  unawaited(controller.setSymbolIconIgnorePlacement(true));
+                  unawaited(controller.setSymbolTextAllowOverlap(true));
+                  unawaited(controller.setSymbolTextIgnorePlacement(true));
+                }
                 unawaited(_hideIosMapOrnaments());
                 unawaited(_syncVisitedPinsLayer());
                 final position = _myCurrentPosition;
@@ -1966,7 +1973,6 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                 if (_scratchModeActive) {
                   unawaited(_syncScratchFogLayer());
                 }
-                final controller = _mapController;
                 if (controller != null) {
                   for (final data in _friendsTelemetry.values) {
                     unawaited(_markerService.updateFriendMarker(

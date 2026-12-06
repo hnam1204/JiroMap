@@ -80,34 +80,53 @@ class _PlaceCheckinSheetState extends State<PlaceCheckinSheet> {
   }
 
   Future<void> _refreshGpsAndPois() async {
-    await _loadNearbyFor(_lat, _lng);
+    // Run POI load and fresh GPS fix in parallel so slow network never delays GPS lock.
+    final initialPoisFuture = _loadNearbyFor(_lat, _lng);
     final refresher = widget.onRefreshLocation;
-    if (refresher == null || !mounted) return;
+    if (refresher == null || !mounted) {
+      await initialPoisFuture;
+      return;
+    }
     setState(() => _refreshingGps = true);
+    final prevLat = _lat;
+    final prevLng = _lng;
     final fresh = await refresher();
     if (!mounted) return;
+
+    bool shouldReloadPois = false;
     if (fresh != null &&
         fresh.latitude.isFinite &&
         fresh.longitude.isFinite) {
-      final moved = Geolocator.distanceBetween(
-        _lat,
-        _lng,
-        fresh.latitude,
-        fresh.longitude,
-      );
-      setState(() {
-        _lat = fresh.latitude;
-        _lng = fresh.longitude;
-        if (fresh.accuracy.isFinite && fresh.accuracy > 0) {
-          _accuracyMeters = fresh.accuracy;
-        }
-        _refreshingGps = false;
-      });
-      if (moved > 12.0) {
-        await _loadNearbyFor(_lat, _lng);
+      final hasBetterOrComparableAccuracy = _accuracyMeters == null ||
+          !fresh.accuracy.isFinite ||
+          fresh.accuracy <= 0 ||
+          fresh.accuracy <= _accuracyMeters! + 15.0;
+      if (hasBetterOrComparableAccuracy) {
+        final moved = Geolocator.distanceBetween(
+          prevLat,
+          prevLng,
+          fresh.latitude,
+          fresh.longitude,
+        );
+        setState(() {
+          _lat = fresh.latitude;
+          _lng = fresh.longitude;
+          if (fresh.accuracy.isFinite && fresh.accuracy > 0) {
+            _accuracyMeters = fresh.accuracy;
+          }
+          _refreshingGps = false;
+        });
+        shouldReloadPois = moved > 12.0;
+      } else {
+        setState(() => _refreshingGps = false);
       }
     } else {
       setState(() => _refreshingGps = false);
+    }
+
+    await initialPoisFuture;
+    if (shouldReloadPois && mounted) {
+      await _loadNearbyFor(_lat, _lng);
     }
   }
 

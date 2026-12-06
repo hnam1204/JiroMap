@@ -38,6 +38,19 @@ class MapMarkerService {
         () => _updateFriendMarker(controller, data, avatarPhoto: avatarPhoto));
   }
 
+  static String? staleBadgeForTimestamp(int timestampMs, {DateTime? now}) {
+    if (timestampMs <= 0) return null;
+    final current = now ?? DateTime.now();
+    final mins = current
+        .difference(DateTime.fromMillisecondsSinceEpoch(timestampMs))
+        .inMinutes;
+    if (mins < 2) return null;
+    if (mins < 60) return '$mins PHÚT TRƯỚC';
+    final hours = mins ~/ 60;
+    if (hours < 24) return '$hours GIỜ TRƯỚC';
+    return '${hours ~/ 24} NGÀY TRƯỚC';
+  }
+
   Future<void> _updateFriendMarker(
     MapLibreMapController controller,
     TelemetryData data, {
@@ -49,7 +62,9 @@ class MapMarkerService {
     final badgeText = data.speed >= 5
         ? '${data.displayLabel}\n${data.speed.toInt()} km/h'
         : data.displayLabel;
-    final sig = '${data.displayLabel}|${data.avatarColor}|${avatarPhoto?.hashCode ?? 0}';
+    final timeBadge = staleBadgeForTimestamp(data.timestamp);
+    final sig =
+        '${data.displayLabel}|${data.avatarColor}|${avatarPhoto?.hashCode ?? 0}|${timeBadge ?? ''}';
     final imageKey = 'jm_avatar_${data.userId}';
 
     bool hasIconImage = existing?.fallbackCircle == null;
@@ -59,6 +74,8 @@ class MapMarkerService {
         nickname: data.nickname ?? data.userId,
         avatarColor: data.avatarColor,
         avatarPhoto: avatarPhoto,
+        timeBadgeText: timeBadge,
+        showClockBadge: timeBadge != null,
       );
       if (pngBytes != null) {
         try {
@@ -86,10 +103,11 @@ class MapMarkerService {
           SymbolOptions(
             geometry: pos,
             iconImage: hasIconImage ? imageKey : null,
-            iconSize: hasIconImage ? 0.50 : null,
+            iconSize: hasIconImage ? 0.56 : null,
+            iconAnchor: hasIconImage ? 'bottom' : null,
             textField: badgeText,
             textOffset: hasIconImage
-                ? const Offset(0, 2.3)
+                ? const Offset(0, 0.95)
                 : const Offset(0, -2.3),
           ),
         );
@@ -113,7 +131,8 @@ class MapMarkerService {
     final symbol = await controller.addSymbol(SymbolOptions(
       geometry: pos,
       iconImage: hasIconImage ? imageKey : null,
-      iconSize: hasIconImage ? 0.50 : null,
+      iconSize: hasIconImage ? 0.56 : null,
+      iconAnchor: hasIconImage ? 'bottom' : null,
       textField: badgeText,
       fontNames: const ['Noto Sans Regular'],
       textSize: 11.5,
@@ -121,7 +140,7 @@ class MapMarkerService {
       textHaloColor: '#FFFFFF',
       textHaloWidth: 2.2,
       textOffset: hasIconImage
-          ? const Offset(0, 2.3)
+          ? const Offset(0, 0.95)
           : const Offset(0, -2.3),
     ));
 
@@ -136,40 +155,93 @@ class MapMarkerService {
     required String nickname,
     required int avatarColor,
     String? avatarPhoto,
+    String? timeBadgeText,
+    bool showClockBadge = false,
   }) async {
     try {
-      const double size = 88.0;
-      const double center = size / 2;
-      const double radius = 36.0;
+      final hasBadge = timeBadgeText != null && timeBadgeText.isNotEmpty;
+      final double width = hasBadge ? 176.0 : 98.0;
+      final double topOffset = hasBadge ? 34.0 : 4.0;
+      const double radius = 34.0;
+      const double outerRadius = radius + 4.0;
+      const double pointerHeight = 12.0;
+      final double centerX = width / 2;
+      final double centerY = topOffset + outerRadius + 4.0;
+      final double height = centerY + outerRadius + pointerHeight + 4.0;
 
       final recorder = ui.PictureRecorder();
       final canvas = Canvas(recorder);
 
-      // Ambient shadow
-      final shadowPaint = Paint()
-        ..color = const Color(0x400F172A)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
-      canvas.drawCircle(const Offset(center, center + 3), radius, shadowPaint);
+      // Optional top time pill ("30 PHÚT TRƯỚC")
+      if (hasBadge) {
+        final badgeTp = TextPainter(
+          text: TextSpan(
+            text: timeBadgeText,
+            style: const TextStyle(
+              color: Color(0xFF64748B),
+              fontSize: 13.5,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.6,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        final pillW = badgeTp.width + 20.0;
+        final pillH = badgeTp.height + 10.0;
+        final pillRect = RRect.fromRectAndRadius(
+          Rect.fromCenter(
+            center: Offset(centerX, pillH / 2 + 2.0),
+            width: pillW,
+            height: pillH,
+          ),
+          const Radius.circular(6.0),
+        );
+        canvas.drawRRect(
+          pillRect.shift(const Offset(0, 2)),
+          Paint()
+            ..color = const Color(0x280F172A)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+        );
+        canvas.drawRRect(pillRect, Paint()..color = const Color(0xFAFFFFFF));
+        badgeTp.paint(
+          canvas,
+          Offset(centerX - badgeTp.width / 2, 2.0 + (pillH - badgeTp.height) / 2),
+        );
+      }
 
-      // White outer border ring
-      final borderPaint = Paint()..color = Colors.white;
-      canvas.drawCircle(const Offset(center, center), radius + 3.5, borderPaint);
+      // Pin shadow (circle + bottom tip)
+      final shadowPaint = Paint()
+        ..color = const Color(0x3D0F172A)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
+      canvas.drawCircle(Offset(centerX, centerY + 3), outerRadius, shadowPaint);
+
+      // White outer pin body + bottom pointer tail
+      final tipY = centerY + outerRadius + pointerHeight;
+      final pinPath = Path()
+        ..addOval(Rect.fromCircle(
+            center: Offset(centerX, centerY), radius: outerRadius))
+        ..moveTo(centerX - 10.0, centerY + outerRadius - 4.0)
+        ..quadraticBezierTo(centerX - 3.0, tipY - 4.0, centerX, tipY)
+        ..quadraticBezierTo(
+            centerX + 3.0, tipY - 4.0, centerX + 10.0, centerY + outerRadius - 4.0)
+        ..close();
+      canvas.drawPath(pinPath, Paint()..color = Colors.white);
 
       // Clip inner circle
       canvas.save();
       final clipPath = Path()
-        ..addOval(Rect.fromCircle(
-            center: const Offset(center, center), radius: radius));
+        ..addOval(
+            Rect.fromCircle(center: Offset(centerX, centerY), radius: radius));
       canvas.clipPath(clipPath);
 
       final gradColors = AvatarPalette.colorsFor(avatarColor);
       final bgPaint = Paint()
         ..shader = ui.Gradient.linear(
-          const Offset(0, 0),
-          const Offset(size, size),
+          Offset(centerX - radius, centerY - radius),
+          Offset(centerX + radius, centerY + radius),
           gradColors,
         );
-      canvas.drawCircle(const Offset(center, center), radius, bgPaint);
+      canvas.drawCircle(Offset(centerX, centerY), radius, bgPaint);
 
       bool drewPhoto = false;
       final photoBytes = UserProfile.decodeDataUri(avatarPhoto);
@@ -185,7 +257,7 @@ class MapMarkerService {
           final src = Rect.fromLTWH(
               0, 0, img.width.toDouble(), img.height.toDouble());
           final dst = Rect.fromCircle(
-              center: const Offset(center, center), radius: radius);
+              center: Offset(centerX, centerY), radius: radius);
           canvas.drawImageRect(img, src, dst, Paint());
           img.dispose();
           drewPhoto = true;
@@ -199,7 +271,7 @@ class MapMarkerService {
             text: initials,
             style: const TextStyle(
               color: Colors.white,
-              fontSize: 28,
+              fontSize: 27,
               fontWeight: FontWeight.w900,
             ),
           ),
@@ -207,13 +279,29 @@ class MapMarkerService {
         )..layout();
         tp.paint(
           canvas,
-          Offset(center - tp.width / 2, center - tp.height / 2),
+          Offset(centerX - tp.width / 2, centerY - tp.height / 2),
         );
       }
       canvas.restore();
 
+      // Optional bottom-right clock badge when stale >= 2 min
+      if (showClockBadge) {
+        final badgeCenter = Offset(centerX + radius * 0.72, centerY + radius * 0.72);
+        canvas.drawCircle(badgeCenter, 12.5, Paint()..color = Colors.white);
+        canvas.drawCircle(
+            badgeCenter, 10.5, Paint()..color = const Color(0xFF94A3B8));
+        final clockPaint = Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.9
+          ..strokeCap = StrokeCap.round;
+        canvas.drawCircle(badgeCenter, 6.2, clockPaint);
+        canvas.drawLine(badgeCenter, badgeCenter + const Offset(0, -3.5), clockPaint);
+        canvas.drawLine(badgeCenter, badgeCenter + const Offset(2.6, 1.5), clockPaint);
+      }
+
       final picture = recorder.endRecording();
-      final image = await picture.toImage(size.toInt(), size.toInt());
+      final image = await picture.toImage(width.ceil(), height.ceil());
       final byteData =
           await image.toByteData(format: ui.ImageByteFormat.png);
       image.dispose();
@@ -311,10 +399,11 @@ class MapMarkerService {
           SymbolOptions(
             geometry: pos,
             iconImage: hasIconImage ? imageKey : null,
-            iconSize: hasIconImage ? 0.54 : null,
+            iconSize: hasIconImage ? 0.56 : null,
+            iconAnchor: hasIconImage ? 'bottom' : null,
             textField: badgeText,
             textOffset: hasIconImage
-                ? const Offset(0, 2.35)
+                ? const Offset(0, 0.95)
                 : const Offset(0, -2.35),
           ),
         );
@@ -328,14 +417,15 @@ class MapMarkerService {
     final symbol = await controller.addSymbol(SymbolOptions(
       geometry: pos,
       iconImage: imageKey,
-      iconSize: 0.54,
+      iconSize: 0.56,
+      iconAnchor: 'bottom',
       textField: badgeText,
       fontNames: const ['Noto Sans Regular'],
       textSize: 11.5,
       textColor: '#0F172A',
       textHaloColor: '#FFFFFF',
       textHaloWidth: 2.2,
-      textOffset: const Offset(0, 2.35),
+      textOffset: const Offset(0, 0.95),
     ));
     _selfMarker = _FriendMarkerHandle(
       symbol: symbol,

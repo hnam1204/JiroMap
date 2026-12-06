@@ -82,6 +82,8 @@ class SavedPlaceCheckin {
     String? placeName,
     String? category,
     String? withFriendName,
+    double? lat,
+    double? lng,
     int? durationMinutes,
     int? visitCount,
     bool? isAutoCaptured,
@@ -92,8 +94,8 @@ class SavedPlaceCheckin {
       placeName: placeName ?? this.placeName,
       category: category ?? this.category,
       withFriendName: withFriendName ?? this.withFriendName,
-      lat: lat,
-      lng: lng,
+      lat: lat ?? this.lat,
+      lng: lng ?? this.lng,
       durationMinutes: durationMinutes ?? this.durationMinutes,
       visitCount: visitCount ?? this.visitCount,
       isAutoCaptured: isAutoCaptured ?? this.isAutoCaptured,
@@ -344,6 +346,8 @@ class HangoutCheckinService {
             ? category
             : prev.category,
         withFriendName: withFriendName ?? prev.withFriendName,
+        lat: !isAutoCaptured ? lat : prev.lat,
+        lng: !isAutoCaptured ? lng : prev.lng,
         durationMinutes: sameSession
             ? math.max(prev.durationMinutes, durationMinutes)
             : prev.durationMinutes + durationMinutes,
