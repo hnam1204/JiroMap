@@ -544,6 +544,7 @@ class _PermissionReactorIntroState extends State<PermissionReactorIntro>
   bool _isAutoAsking = false;
   bool _allCompleted = false;
   bool _navigated = false;
+  Completer<void>? _resumeCompleter;
 
   late final AnimationController _entryController;
   late final AnimationController _reactorOrbitController;
@@ -578,6 +579,9 @@ class _PermissionReactorIntroState extends State<PermissionReactorIntro>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    if (_resumeCompleter != null && !_resumeCompleter!.isCompleted) {
+      _resumeCompleter!.complete();
+    }
     _entryController.dispose();
     _reactorOrbitController.dispose();
     _screenShake.dispose();
@@ -647,7 +651,30 @@ class _PermissionReactorIntroState extends State<PermissionReactorIntro>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      final pending = _resumeCompleter;
+      if (pending != null && !pending.isCompleted) {
+        pending.complete();
+      }
       unawaited(_handleAppResumed());
+    }
+  }
+
+  /// iOS `requestAlwaysAuthorization()` (and some system permission sheets)
+  /// resolve their Dart Future before the user taps a button on the OS dialog.
+  /// Wait until the app returns to `AppLifecycleState.resumed` before advancing.
+  Future<void> _waitForForegroundResumeIfInactive() async {
+    await Future<void>.delayed(const Duration(milliseconds: 260));
+    if (!mounted) return;
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state != null && state != AppLifecycleState.resumed) {
+      final completer = Completer<void>();
+      _resumeCompleter = completer;
+      await completer.future;
+      if (identical(_resumeCompleter, completer)) {
+        _resumeCompleter = null;
+      }
+      // Give CoreLocation a brief moment to commit the selected authorization.
+      await Future<void>.delayed(const Duration(milliseconds: 180));
     }
   }
 
@@ -718,6 +745,7 @@ class _PermissionReactorIntroState extends State<PermissionReactorIntro>
     if (!_isLocationGranted &&
         _locationPermission != LocationPermission.deniedForever) {
       await _locationService.requestPermissionOnce();
+      await _waitForForegroundResumeIfInactive();
       await prefs.setBool(widget.permissionAskedKey, true);
       await _refreshState();
     }
@@ -733,6 +761,7 @@ class _PermissionReactorIntroState extends State<PermissionReactorIntro>
     if (!_isNotifGranted &&
         _notifPermission != NotificationPermissionState.permanentlyDenied) {
       await _notifService.request();
+      await _waitForForegroundResumeIfInactive();
       await prefs.setBool(widget.notificationAskedKey, true);
       await _refreshState();
     }
@@ -747,6 +776,7 @@ class _PermissionReactorIntroState extends State<PermissionReactorIntro>
     if (!mounted) return;
     if (!_contactsGranted) {
       await _contactsService.requestPermission();
+      await _waitForForegroundResumeIfInactive();
       await _refreshState();
     }
     _triggerStepFeedback(2, _contactsGranted);
@@ -760,13 +790,20 @@ class _PermissionReactorIntroState extends State<PermissionReactorIntro>
     if (!mounted) return;
     if (!_alwaysLocationGranted && _isLocationGranted) {
       await _locationService.requestAlwaysPermission();
+      await _waitForForegroundResumeIfInactive();
       await _refreshState();
     }
     _triggerStepFeedback(3, _alwaysLocationGranted);
 
-    // Final Stage 4/4 Lock Burst + Auto-Enter Map
-    await Future<void>.delayed(const Duration(milliseconds: 450));
-    await _completeReactor();
+    if (!mounted) return;
+    setState(() => _isAutoAsking = false);
+
+    // Only auto-enter Map when all 4 permissions are granted and OS dialogs
+    // have closed; otherwise pause on this screen so the user can finish or tap Proceed.
+    if (_grantedCount == 4) {
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      await _completeReactor();
+    }
   }
 
   Future<void> _retrySingleStep(int step) async {

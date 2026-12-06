@@ -21,6 +21,7 @@ class _FriendMarkerHandle {
 class MapMarkerService {
   Future<void> _updateQueue = Future<void>.value();
   final Map<String, _FriendMarkerHandle> _markers = {};
+  _FriendMarkerHandle? _selfMarker;
 
   static String _hexColorFor(int paletteIndex) {
     final c = AvatarPalette.colorsFor(paletteIndex).first;
@@ -247,7 +248,112 @@ class MapMarkerService {
     return result;
   }
 
+  Future<void> updateSelfMarker(
+    MapLibreMapController controller, {
+    required double lat,
+    required double lng,
+    required UserProfile profile,
+    required String fallbackId,
+    double speedKmh = 0.0,
+  }) {
+    return _enqueue(() => _updateSelfMarker(
+          controller,
+          lat: lat,
+          lng: lng,
+          profile: profile,
+          fallbackId: fallbackId,
+          speedKmh: speedKmh,
+        ));
+  }
+
+  Future<void> _updateSelfMarker(
+    MapLibreMapController controller, {
+    required double lat,
+    required double lng,
+    required UserProfile profile,
+    required String fallbackId,
+    required double speedKmh,
+  }) async {
+    final pos = LatLng(lat, lng);
+    final existing = _selfMarker;
+    final labelName = profile.displayNameOr('Bạn');
+    final badgeText = speedKmh >= 5.0
+        ? '$labelName\n${speedKmh.toInt()} km/h'
+        : labelName;
+    final sig =
+        '${profile.displayNameOr(fallbackId)}|${profile.avatarColor}|${profile.avatarPhoto?.hashCode ?? 0}';
+    const imageKey = 'jm_avatar_self';
+
+    bool hasIconImage = existing?.fallbackCircle == null;
+    if (existing == null || existing.avatarSignature != sig) {
+      final pngBytes = await _renderCircularMarkerPng(
+        nickname: profile.displayNameOr(fallbackId),
+        avatarColor: profile.avatarColor,
+        avatarPhoto: profile.avatarPhoto,
+      );
+      if (pngBytes != null) {
+        try {
+          await controller.addImage(imageKey, pngBytes);
+          hasIconImage = true;
+        } catch (_) {
+          hasIconImage = false;
+        }
+      } else {
+        hasIconImage = false;
+      }
+    }
+
+    if (existing != null) {
+      try {
+        existing.avatarSignature = sig;
+        await controller.updateSymbol(
+          existing.symbol,
+          SymbolOptions(
+            geometry: pos,
+            iconImage: hasIconImage ? imageKey : null,
+            iconSize: hasIconImage ? 0.54 : null,
+            textField: badgeText,
+            textOffset: hasIconImage
+                ? const Offset(0, 2.35)
+                : const Offset(0, -2.35),
+          ),
+        );
+        return;
+      } catch (_) {
+        _selfMarker = null;
+      }
+    }
+
+    if (!hasIconImage) return;
+    final symbol = await controller.addSymbol(SymbolOptions(
+      geometry: pos,
+      iconImage: imageKey,
+      iconSize: 0.54,
+      textField: badgeText,
+      fontNames: const ['Noto Sans Regular'],
+      textSize: 11.5,
+      textColor: '#0F172A',
+      textHaloColor: '#FFFFFF',
+      textHaloWidth: 2.2,
+      textOffset: const Offset(0, 2.35),
+    ));
+    _selfMarker = _FriendMarkerHandle(
+      symbol: symbol,
+      avatarSignature: sig,
+    );
+  }
+
+  String? friendIdForSymbol(Symbol symbol) {
+    for (final entry in _markers.entries) {
+      if (entry.value.symbol.id == symbol.id) {
+        return entry.key;
+      }
+    }
+    return null;
+  }
+
   void reset() {
     _markers.clear();
+    _selfMarker = null;
   }
 }

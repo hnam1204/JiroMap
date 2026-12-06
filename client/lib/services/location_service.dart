@@ -292,6 +292,31 @@ class LocationService {
     return await getIpLocation();
   }
 
+  /// Fetches a fresh high-accuracy GPS fix directly from the OS location
+  /// manager, bypassing cached `getLastKnownPosition()` and IP fallbacks.
+  Future<Position?> getFreshPreciseLocation() async {
+    if (kIsWeb) return getCurrentLocation();
+    try {
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: _buildOneShotSettings(
+          accuracy: LocationAccuracy.best,
+          timeLimit: const Duration(seconds: 7),
+        ),
+      );
+      if (pos.latitude.isFinite && pos.longitude.isFinite) return pos;
+    } catch (_) {}
+    try {
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: _buildOneShotSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: const Duration(seconds: 5),
+        ),
+      );
+      if (pos.latitude.isFinite && pos.longitude.isFinite) return pos;
+    } catch (_) {}
+    return null;
+  }
+
   Future<Position?> getIpLocation() async {
     // 1. Dò IP trực tiếp qua ipwho.is (HTTPS, độ chính xác cao)
     try {

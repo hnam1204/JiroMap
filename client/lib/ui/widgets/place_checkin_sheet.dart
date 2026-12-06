@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../services/hangout_checkin_service.dart';
@@ -21,9 +22,17 @@ class PlaceCheckinSheet extends StatefulWidget {
   final HangoutSession? activeHangout;
   final double lat;
   final double lng;
+  final double? initialAccuracyMeters;
   final List<SavedPlaceCheckin> savedCheckins;
-  final Future<List<NearbyPoiItem>> Function()? onLoadNearbyPois;
-  final Future<void> Function(String placeName, String category) onSavePlace;
+  final Future<Position?> Function()? onRefreshLocation;
+  final Future<List<NearbyPoiItem>> Function(double lat, double lng)?
+      onLoadNearbyPoisAt;
+  final Future<void> Function(
+    String placeName,
+    String category,
+    double lat,
+    double lng,
+  ) onSavePlace;
 
   const PlaceCheckinSheet({
     super.key,
@@ -31,8 +40,10 @@ class PlaceCheckinSheet extends StatefulWidget {
     required this.activeHangout,
     required this.lat,
     required this.lng,
+    this.initialAccuracyMeters,
     required this.savedCheckins,
-    this.onLoadNearbyPois,
+    this.onRefreshLocation,
+    this.onLoadNearbyPoisAt,
     required this.onSavePlace,
   });
 
@@ -53,24 +64,65 @@ class _PlaceCheckinSheetState extends State<PlaceCheckinSheet> {
   String _selectedLabel = 'Quán cà phê';
   bool _saving = false;
   bool _loadingPois = false;
+  bool _refreshingGps = false;
+  late double _lat;
+  late double _lng;
+  double? _accuracyMeters;
   List<NearbyPoiItem> _nearbyPois = const [];
 
   @override
   void initState() {
     super.initState();
-    _loadNearby();
+    _lat = widget.lat;
+    _lng = widget.lng;
+    _accuracyMeters = widget.initialAccuracyMeters;
+    _refreshGpsAndPois();
   }
 
-  Future<void> _loadNearby() async {
-    final loader = widget.onLoadNearbyPois;
+  Future<void> _refreshGpsAndPois() async {
+    await _loadNearbyFor(_lat, _lng);
+    final refresher = widget.onRefreshLocation;
+    if (refresher == null || !mounted) return;
+    setState(() => _refreshingGps = true);
+    final fresh = await refresher();
+    if (!mounted) return;
+    if (fresh != null &&
+        fresh.latitude.isFinite &&
+        fresh.longitude.isFinite) {
+      final moved = Geolocator.distanceBetween(
+        _lat,
+        _lng,
+        fresh.latitude,
+        fresh.longitude,
+      );
+      setState(() {
+        _lat = fresh.latitude;
+        _lng = fresh.longitude;
+        if (fresh.accuracy.isFinite && fresh.accuracy > 0) {
+          _accuracyMeters = fresh.accuracy;
+        }
+        _refreshingGps = false;
+      });
+      if (moved > 12.0) {
+        await _loadNearbyFor(_lat, _lng);
+      }
+    } else {
+      setState(() => _refreshingGps = false);
+    }
+  }
+
+  Future<void> _loadNearbyFor(double lat, double lng) async {
+    final loader = widget.onLoadNearbyPoisAt;
     if (loader == null) return;
-    setState(() => _loadingPois = true);
-    final items = await loader();
+    if (mounted) setState(() => _loadingPois = true);
+    final items = await loader(lat, lng);
     if (!mounted) return;
     setState(() {
       _loadingPois = false;
       _nearbyPois = items;
-      if (items.isNotEmpty && _nameController.text.isEmpty) {
+      if (items.isNotEmpty &&
+          items.first.distanceMeters <= 60 &&
+          _nameController.text.isEmpty) {
         _nameController.text = items.first.name;
         _selectedCategory = items.first.category;
         _selectedLabel = items.first.name;
@@ -91,7 +143,7 @@ class _PlaceCheckinSheetState extends State<PlaceCheckinSheet> {
     final spotName = _nameController.text.trim().isNotEmpty
         ? _nameController.text.trim()
         : _selectedLabel;
-    await widget.onSavePlace(spotName, _selectedCategory);
+    await widget.onSavePlace(spotName, _selectedCategory, _lat, _lng);
     if (mounted) Navigator.pop(context);
   }
 
@@ -211,7 +263,9 @@ class _PlaceCheckinSheetState extends State<PlaceCheckinSheet> {
                         Text(
                           hangout != null
                               ? 'Cùng ${hangout.friendName} • ${_formatDuration(hangout.duration)}'
-                              : '${widget.lat.toStringAsFixed(4)}, ${widget.lng.toStringAsFixed(4)}',
+                              : '${_lat.toStringAsFixed(5)}, ${_lng.toStringAsFixed(5)}'
+                                  '${_accuracyMeters != null ? ' (±${_accuracyMeters!.round()}m)' : ''}'
+                                  '${_refreshingGps ? ' • Đang chốt GPS...' : ''}',
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,

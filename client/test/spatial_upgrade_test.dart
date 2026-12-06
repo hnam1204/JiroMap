@@ -13,6 +13,7 @@ import 'package:client/services/location_service.dart';
 import 'package:client/services/profile_service.dart';
 import 'package:client/services/shake_bump_service.dart';
 import 'package:client/ui/screens/startup_screen.dart';
+import 'package:client/ui/widgets/friend_focus_hud.dart';
 import 'package:client/ui/widgets/jiro_top_bar.dart';
 import 'package:client/ui/widgets/settings_dialog.dart';
 import 'package:client/ui/widgets/tactile_motion.dart';
@@ -497,5 +498,99 @@ void main() {
     await tester.tap(find.text('Khu Ẩm Thực Đêm'));
     await tester.pump(const Duration(milliseconds: 150));
     expect(selected?.id, 'p2');
+  });
+
+  testWidgets('FriendFocusHud renders focus header, compass distance, quick chat, and reactions',
+      (tester) async {
+    final now = DateTime(2026, 12, 6, 14, 0);
+    expect(
+      FriendFocusHud.formatRelativeTime(
+        now.subtract(const Duration(seconds: 20)).millisecondsSinceEpoch,
+        now: now,
+      ),
+      'Vừa xong',
+    );
+    expect(
+      FriendFocusHud.formatRelativeTime(
+        now.subtract(const Duration(minutes: 30)).millisecondsSinceEpoch,
+        now: now,
+      ),
+      '30 phút trước',
+    );
+    expect(
+      FriendFocusHud.formatRelativeTime(
+        now.subtract(const Duration(hours: 2)).millisecondsSinceEpoch,
+        now: now,
+      ),
+      '2 giờ trước',
+    );
+    expect(FriendFocusHud.formatDistance(850), '850 m');
+    expect(FriendFocusHud.formatDistance(5820), '5,8 km');
+
+    bool closed = false;
+    bool nudged = false;
+    bool chatted = false;
+    String? sentQuick;
+    String? sentReaction;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: FriendFocusHud(
+            myLat: 10.77,
+            myLng: 106.70,
+            data: TelemetryData(
+              userId: 'u_friend',
+              nickname: 'Minh Anh',
+              statusText: 'Đang ở nhà',
+              lat: 10.775,
+              lng: 106.70,
+              speed: 12.0,
+              heading: 0,
+              battery: 88,
+              timestamp: DateTime.now()
+                  .subtract(const Duration(minutes: 15))
+                  .millisecondsSinceEpoch,
+            ),
+            onClose: () => closed = true,
+            onNudge: () => nudged = true,
+            onOpenChat: () => chatted = true,
+            onFocusCamera: () {},
+            onSendQuickMessage: (text) async {
+              sentQuick = text;
+              return true;
+            },
+            onSendReaction: (emoji, label) {
+              sentReaction = '$emoji $label';
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 150));
+
+    expect(find.text('Đang ở nhà'), findsOneWidget);
+    expect(find.text('Minh Anh'), findsOneWidget);
+    expect(find.text('15 phút trước'), findsOneWidget);
+    expect(find.text('12 km/h'), findsOneWidget);
+    expect(find.text('Trái tim'), findsOneWidget);
+    expect(find.text('Đồ uống?'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'Tới chưa?');
+    await tester.tap(find.byIcon(Icons.send_rounded));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(sentQuick, 'Tới chưa?');
+
+    await tester.tap(find.text('Fire'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(sentReaction, '🔥 Fire');
+
+    await tester.tap(find.byIcon(Icons.vibration_rounded));
+    await tester.tap(find.byIcon(Icons.forum_outlined));
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pump(const Duration(milliseconds: 1000));
+
+    expect(nudged, isTrue);
+    expect(chatted, isTrue);
+    expect(closed, isTrue);
   });
 }
