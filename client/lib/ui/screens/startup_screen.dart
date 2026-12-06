@@ -520,7 +520,7 @@ class PermissionReactorIntro extends StatefulWidget {
 }
 
 class _PermissionReactorIntroState extends State<PermissionReactorIntro>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   final LocationService _locationService = LocationService();
   final NotificationPermissionService _notifService =
       NotificationPermissionService();
@@ -552,6 +552,7 @@ class _PermissionReactorIntroState extends State<PermissionReactorIntro>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _entryController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 700),
@@ -575,6 +576,7 @@ class _PermissionReactorIntroState extends State<PermissionReactorIntro>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _entryController.dispose();
     _reactorOrbitController.dispose();
     _screenShake.dispose();
@@ -638,6 +640,56 @@ class _PermissionReactorIntroState extends State<PermissionReactorIntro>
     } else {
       unawaited(HapticMotionService.instance.vibrateError());
       _cardShakes[step].shake(amplitude: 15);
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_handleAppResumed());
+    }
+  }
+
+  Future<void> _handleAppResumed() async {
+    if (_isAutoAsking || _navigated || !mounted) return;
+    final prev = [
+      _isLocationGranted,
+      _isNotifGranted,
+      _contactsGranted,
+      _alwaysLocationGranted,
+    ];
+    await _refreshState();
+    if (!mounted || _navigated) return;
+    final next = [
+      _isLocationGranted,
+      _isNotifGranted,
+      _contactsGranted,
+      _alwaysLocationGranted,
+    ];
+    for (int i = 0; i < 4; i++) {
+      if (!prev[i] && next[i]) {
+        _triggerStepFeedback(i, true);
+      }
+    }
+    if (_grantedCount == 4 && !_allCompleted) {
+      await _completeReactor();
+    }
+  }
+
+  Future<void> _completeReactor() async {
+    if (!mounted || _allCompleted || _navigated) return;
+    setState(() {
+      _currentStep = 4;
+      _isAutoAsking = false;
+      _allCompleted = true;
+    });
+    unawaited(HapticMotionService.instance.vibrateNudge());
+    _screenShake.shake(amplitude: 16);
+    _shockwave.pulse(color: AppColors.skyGlow);
+
+    await Future<void>.delayed(const Duration(milliseconds: 780));
+    if (mounted) {
+      await _onProceed();
     }
   }
 
@@ -713,20 +765,7 @@ class _PermissionReactorIntroState extends State<PermissionReactorIntro>
 
     // Final Stage 4/4 Lock Burst + Auto-Enter Map
     await Future<void>.delayed(const Duration(milliseconds: 450));
-    if (!mounted) return;
-    setState(() {
-      _currentStep = 4;
-      _isAutoAsking = false;
-      _allCompleted = true;
-    });
-    unawaited(HapticMotionService.instance.vibrateNudge());
-    _screenShake.shake(amplitude: 16);
-    _shockwave.pulse(color: AppColors.skyGlow);
-
-    await Future<void>.delayed(const Duration(milliseconds: 780));
-    if (mounted) {
-      await _onProceed();
-    }
+    await _completeReactor();
   }
 
   Future<void> _retrySingleStep(int step) async {
@@ -744,7 +783,11 @@ class _PermissionReactorIntroState extends State<PermissionReactorIntro>
       await _refreshState();
       _triggerStepFeedback(0, _isLocationGranted);
     } else if (step == 1) {
-      await _notifService.request();
+      if (_notifPermission == NotificationPermissionState.permanentlyDenied) {
+        await _locationService.openPermissionSettings();
+      } else {
+        await _notifService.request();
+      }
       await _refreshState();
       _triggerStepFeedback(1, _isNotifGranted);
     } else if (step == 2) {
@@ -752,9 +795,20 @@ class _PermissionReactorIntroState extends State<PermissionReactorIntro>
       await _refreshState();
       _triggerStepFeedback(2, _contactsGranted);
     } else if (step == 3) {
-      await _locationService.requestAlwaysPermission();
+      if (!_isLocationGranted) {
+        await _locationService.requestPermissionOnce();
+      } else {
+        await _locationService.requestAlwaysPermission();
+      }
       await _refreshState();
+      if (!_alwaysLocationGranted && _isLocationGranted) {
+        await _locationService.openPermissionSettings();
+        return;
+      }
       _triggerStepFeedback(3, _alwaysLocationGranted);
+    }
+    if (_grantedCount == 4 && !_allCompleted) {
+      await _completeReactor();
     }
   }
 

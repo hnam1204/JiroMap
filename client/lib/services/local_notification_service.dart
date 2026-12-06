@@ -71,6 +71,18 @@ class LocalNotificationService {
     }
   }
 
+  Future<void> showUpdateReadyNotification({String? targetVersion}) async {
+    final title = targetVersion != null && targetVersion.isNotEmpty
+        ? 'Jiro Map v$targetVersion đã sẵn sàng'
+        : 'Jiro Map đã sẵn sàng bản cập nhật mới';
+    await pushEvent(
+      type: AppNotificationType.system,
+      title: title,
+      body: 'Chạm để mở lại app và áp dụng ngay (dữ liệu vẫn giữ nguyên).',
+      showSystemBanner: true,
+    );
+  }
+
   Future<void> maybeNotifyProximity({
     required String friendId,
     required double myLat,

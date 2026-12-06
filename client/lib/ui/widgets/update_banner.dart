@@ -114,7 +114,7 @@ class _UpdateBannerState extends State<UpdateBanner>
     final title = _errorText != null
         ? _errorText!
         : isRestart
-            ? 'Đã tải bản cập nhật! Mở lại app để áp dụng.'
+            ? 'Đã tải xong bản mới! Đóng & mở lại app để áp dụng (dữ liệu giữ nguyên).'
             : isOta
                 ? 'Đã có bản cập nhật mới (OTA)'
                 : 'Có bản cập nhật mới: v${binary?.version ?? ""}';

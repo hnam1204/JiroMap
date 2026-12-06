@@ -1,7 +1,9 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:client/models/connection_config.dart';
 import 'package:client/models/telemetry_data.dart';
 import 'package:client/models/user_profile.dart';
 import 'package:client/services/chat_history_service.dart';
@@ -11,6 +13,8 @@ import 'package:client/services/location_service.dart';
 import 'package:client/services/profile_service.dart';
 import 'package:client/services/shake_bump_service.dart';
 import 'package:client/ui/screens/startup_screen.dart';
+import 'package:client/ui/widgets/jiro_top_bar.dart';
+import 'package:client/ui/widgets/settings_dialog.dart';
 import 'package:client/ui/widgets/tactile_motion.dart';
 
 void main() {
@@ -237,5 +241,99 @@ void main() {
     final geometry = (features.first as Map)['geometry'] as Map;
     expect(geometry['type'], 'Point');
     expect(geometry['coordinates'], [106.4716, 10.8872]);
+  });
+
+  test('LocationReadiness maps permission, GPS service, and accuracy to expected LocationIssueKind', () {
+    expect(
+      const LocationReadiness(
+        permission: LocationPermission.whileInUse,
+        serviceEnabled: true,
+        preciseAccuracy: true,
+      ).issue,
+      LocationIssueKind.ready,
+    );
+    expect(
+      const LocationReadiness(
+        permission: LocationPermission.denied,
+        serviceEnabled: true,
+        preciseAccuracy: true,
+      ).issue,
+      LocationIssueKind.permissionDenied,
+    );
+    expect(
+      const LocationReadiness(
+        permission: LocationPermission.deniedForever,
+        serviceEnabled: true,
+        preciseAccuracy: true,
+      ).issue,
+      LocationIssueKind.permissionDeniedForever,
+    );
+    expect(
+      const LocationReadiness(
+        permission: LocationPermission.always,
+        serviceEnabled: false,
+        preciseAccuracy: true,
+      ).issue,
+      LocationIssueKind.serviceDisabled,
+    );
+    expect(
+      const LocationReadiness(
+        permission: LocationPermission.whileInUse,
+        serviceEnabled: true,
+        preciseAccuracy: false,
+      ).issue,
+      LocationIssueKind.reducedAccuracy,
+    );
+  });
+
+  testWidgets('SettingsDialog uses SpatialSheetFrame, auto-syncs profile, and shows JiroTopBar status pill',
+      (tester) async {
+    UserProfile? savedProfile;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              JiroTopBar(
+                userId: 'u_test',
+                profile: const UserProfile(nickname: 'Nam', statusText: 'Chạy xe'),
+                profileStatusText: 'Chạy xe',
+                isOnline: true,
+                onNotifications: () {},
+                onProfile: () {},
+              ),
+              Expanded(
+                child: SettingsDialog(
+                  config: ConnectionConfig(
+                    myId: 'u_test',
+                    friendId: 'u_friend',
+                    serverUrl: 'wss://jiromap.coongviec.workers.dev',
+                  ),
+                  profile: const UserProfile(nickname: 'Nam'),
+                  inviteCode: 'JM-TEST01',
+                  onSaveProfile: (p) async {
+                    savedProfile = p;
+                  },
+                  onSave: (_) {},
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byType(SpatialSheetFrame), findsOneWidget);
+    expect(find.text('Hồ sơ & Cài đặt'), findsOneWidget);
+    expect(find.text('Quyền thiết bị'), findsOneWidget);
+    expect(find.text('Vị trí khi dùng app'), findsOneWidget);
+    expect(find.text('Chạy xe'), findsNWidgets(2));
+    // Dev server config is hidden by default
+    expect(find.text('Cấu hình máy chủ (Dev)'), findsNothing);
+
+    await tester.tap(find.text('Đang đi học'));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(savedProfile?.statusText, 'Đang đi học');
   });
 }

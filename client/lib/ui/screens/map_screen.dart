@@ -94,6 +94,9 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
 
   Position? _myCurrentPosition;
   Timer? _locatingTimeoutTimer;
+  LocationReadiness? _locationReadiness;
+  StreamSubscription<ServiceStatus>? _serviceStatusSubscription;
+  bool _recoveryBannerDismissed = false;
   UserProfile _myProfile = const UserProfile();
   String? _myInviteCode;
   final Map<String, UserProfile> _friendProfiles = {};
@@ -131,6 +134,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     unawaited(_bootstrapSession());
     unawaited(_checkForUpdates());
     unawaited(_refreshBatteryLevel());
+    _listenForGpsServiceChanges();
     _bootstrapLocationAndApp();
   }
 
@@ -161,6 +165,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _locatingTimeoutTimer?.cancel();
+    _serviceStatusSubscription?.cancel();
     _linkSubscription?.cancel();
     _shakeBumpService.dispose();
     _locationService.stopTracking();
@@ -203,32 +208,65 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     });
   }
 
+  Future<void> _refreshLocationReadiness() async {
+    final readiness = await _locationService.inspectReadiness();
+    if (!mounted) return;
+    setState(() {
+      _locationReadiness = readiness;
+      if (readiness.issue == LocationIssueKind.ready) {
+        _recoveryBannerDismissed = false;
+      }
+    });
+  }
+
+  void _listenForGpsServiceChanges() {
+    if (kIsWeb) return;
+    _serviceStatusSubscription?.cancel();
+    _serviceStatusSubscription = _locationService.serviceStatusStream().listen(
+      (status) {
+        if (!mounted) return;
+        if (status == ServiceStatus.enabled) {
+          _recoveryBannerDismissed = false;
+          unawaited(_resumeLocationTrackingIfPermitted());
+        } else {
+          setState(() => _isLocating = false);
+          unawaited(_refreshLocationReadiness());
+        }
+      },
+      onError: (_) {},
+    );
+  }
+
   Future<void> _resumeLocationTrackingIfPermitted() async {
-    final permission = await _locationService.permissionStatus();
-    final granted = permission == LocationPermission.whileInUse ||
-        permission == LocationPermission.always;
-    if (!granted) return;
+    final readiness = await _locationService.inspectReadiness();
+    if (!mounted) return;
+    setState(() {
+      _locationReadiness = readiness;
+      if (readiness.issue == LocationIssueKind.ready) {
+        _recoveryBannerDismissed = false;
+      }
+    });
 
-    final nextBackground = permission == LocationPermission.always;
-    final svcEnabled = await _locationService.serviceEnabled();
-    if (!svcEnabled) return;
+    if (!readiness.canTrack) return;
 
+    final nextBackground = readiness.permission == LocationPermission.always;
     if (!_locationService.isTracking || nextBackground != _backgroundEnabled) {
       _backgroundEnabled = nextBackground;
       _startTrackingStream();
     }
     if (_myCurrentPosition == null) {
+      _armLocatingTimeout();
       unawaited(_resolveInitialLocation());
     }
   }
 
   Future<void> _bootstrapLocationAndApp() async {
-    final permission = await _locationService.permissionStatus();
-    _backgroundEnabled = permission == LocationPermission.always;
-    final granted = permission == LocationPermission.whileInUse ||
-        permission == LocationPermission.always;
-    if (!granted) {
-      if (mounted) setState(() => _isLocating = false);
+    final readiness = await _locationService.inspectReadiness();
+    if (!mounted) return;
+    _backgroundEnabled = readiness.permission == LocationPermission.always;
+    setState(() => _locationReadiness = readiness);
+    if (!readiness.canTrack) {
+      setState(() => _isLocating = false);
       return;
     }
 
@@ -367,7 +405,23 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           }
         }
       }
+      _maybeFocusFriendFallback();
     } catch (_) {}
+  }
+
+  void _maybeFocusFriendFallback() {
+    if (_hasCenteredOnUser || _myCurrentPosition != null) return;
+    if (_locationReadiness?.isGranted ?? true) return;
+    final target = _activeFriendData;
+    final controller = _mapController;
+    if (target == null || controller == null || !_styleLoaded) return;
+    _hasCenteredOnUser = true;
+    unawaited(controller.animateCamera(
+      CameraUpdate.newLatLngZoom(
+        LatLng(target.lat, target.lng),
+        AppConstants.defaultZoom,
+      ),
+    ));
   }
 
   Future<void> _checkForUpdates() async {
@@ -380,6 +434,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _applyOtaUpdate() async {
+    await _scratchService.persistNow();
     await _updateService.applyOtaPatch();
     final updated = await _updateService.checkAll();
     if (!mounted) return;
@@ -709,6 +764,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           }
         });
         _evaluateHangout();
+        _maybeFocusFriendFallback();
         if (_mapController != null) {
           _markerService.updateFriendMarker(
             _mapController!,
@@ -964,6 +1020,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       permission = await _locationService.permissionStatus();
     }
     if (permission == LocationPermission.deniedForever) {
+      unawaited(_refreshLocationReadiness());
       if (!mounted) return;
       ToastService.show(
         context,
@@ -977,6 +1034,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     final granted = permission == LocationPermission.whileInUse ||
         permission == LocationPermission.always;
     if (!granted) {
+      unawaited(_refreshLocationReadiness());
       if (mounted) {
         ToastService.show(
           context,
@@ -989,6 +1047,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
 
     final svcEnabled = await _locationService.serviceEnabled();
     if (!svcEnabled) {
+      unawaited(_refreshLocationReadiness());
       if (!mounted) return;
       ToastService.show(
         context,
@@ -998,6 +1057,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       unawaited(_locationService.openLocationSettings());
       return;
     }
+
+    unawaited(_refreshLocationReadiness());
 
     final nextBackground = permission == LocationPermission.always;
     if (!_locationService.isTracking || nextBackground != _backgroundEnabled) {
@@ -1264,12 +1325,13 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   }
 
   void _openSettings() {
-    showSpringDialog<void>(
+    showSpatialSheet<void>(
       context: context,
       builder: (_) => SettingsDialog(
         config: _config,
         profile: _myProfile,
         inviteCode: _myInviteCode,
+        darkMode: _isHybridMap,
         onSaveProfile: _saveMyProfile,
         onSave: (newCfg) {
           final serverChanged = newCfg.serverUrl != _config.serverUrl;
@@ -1290,6 +1352,244 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         },
       ),
     );
+  }
+
+  bool get _hasVisibleUpdateBanner =>
+      _updateSnapshot != null &&
+      _updateSnapshot!.hasAnyUpdate &&
+      !_updateBannerDismissed;
+
+  bool get _shouldShowRecoveryBanner =>
+      !_scratchModeActive &&
+      !_recoveryBannerDismissed &&
+      _locationReadiness != null &&
+      _locationReadiness!.issue != LocationIssueKind.ready;
+
+  Future<void> _handleLocationRecoveryTap() async {
+    final issue = _locationReadiness?.issue ?? LocationIssueKind.permissionDenied;
+    switch (issue) {
+      case LocationIssueKind.permissionDenied:
+        await _recenterOnUser();
+        break;
+      case LocationIssueKind.permissionDeniedForever:
+      case LocationIssueKind.reducedAccuracy:
+        await _locationService.openPermissionSettings();
+        break;
+      case LocationIssueKind.serviceDisabled:
+        await _locationService.openLocationSettings();
+        break;
+      case LocationIssueKind.ready:
+        break;
+    }
+  }
+
+  Widget _buildLocationRecoveryBanner() {
+    final issue = _locationReadiness?.issue ?? LocationIssueKind.permissionDenied;
+    final (Color accent, String label, String actionLabel) = switch (issue) {
+      LocationIssueKind.permissionDenied => (
+          AppColors.accentBlue,
+          'Chưa cấp quyền Vị trí để định vị bản đồ',
+          'Bật quyền',
+        ),
+      LocationIssueKind.permissionDeniedForever => (
+          AppColors.roseAlert,
+          'Quyền Vị trí đang bị tắt trong Cài đặt',
+          'Mở Cài đặt',
+        ),
+      LocationIssueKind.serviceDisabled => (
+          AppColors.roseAlert,
+          'Dịch vụ định vị (GPS) trên máy đang tắt',
+          'Bật GPS',
+        ),
+      LocationIssueKind.reducedAccuracy => (
+          const Color(0xFFF59E0B),
+          'Định vị gần đúng • Bật Vị trí chính xác để chuẩn từng mét',
+          'Chỉnh lại',
+        ),
+      LocationIssueKind.ready => (AppColors.emeraldPulse, '', ''),
+    };
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: AppColors.glassSurfaceLight,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: accent.withValues(alpha: 0.35),
+          width: 1.2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: accent.withValues(alpha: 0.14),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.12),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              issue == LocationIssueKind.permissionDenied
+                  ? Icons.gps_fixed_outlined
+                  : Icons.error_outline_rounded,
+              color: accent,
+              size: 16,
+            ),
+          ),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: AppColors.textDark,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                height: 1.25,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          TextButton(
+            onPressed: _handleLocationRecoveryTap,
+            style: TextButton.styleFrom(
+              backgroundColor: accent,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            child: Text(
+              actionLabel,
+              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+            ),
+          ),
+          const SizedBox(width: 4),
+          GestureDetector(
+            onTap: () => setState(() => _recoveryBannerDismissed = true),
+            child: const Padding(
+              padding: EdgeInsets.all(4),
+              child: Icon(Icons.close_rounded,
+                  size: 16, color: AppColors.textMuted),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget? _buildActiveTopBanner() {
+    if (_shouldShowRecoveryBanner) {
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: _buildLocationRecoveryBanner(),
+        ),
+      );
+    }
+    if (_hasVisibleUpdateBanner) {
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: UpdateBanner(
+            snapshot: _updateSnapshot!,
+            onApplyOta: _applyOtaUpdate,
+            onOpenBinary: _updateService.openUpdate,
+            onDismiss: () => setState(() => _updateBannerDismissed = true),
+          ),
+        ),
+      );
+    }
+    if (_activeHangout != null && !_scratchModeActive) {
+      return Center(
+        child: SpringPressButton(
+          onTap: _openPlaceCheckin,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xE60284C7), Color(0xE62563EB)],
+              ),
+              borderRadius: BorderRadius.circular(22),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x380284C7),
+                  blurRadius: 16,
+                  offset: Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.place_rounded, color: Colors.white, size: 16),
+                const SizedBox(width: 7),
+                Flexible(
+                  child: Text(
+                    'Đang gần ${_activeHangout!.friendName} • Gắn địa điểm',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    if (_isLocating && !_scratchModeActive) {
+      return Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          decoration: BoxDecoration(
+            color: AppColors.primary.withValues(alpha: 0.85),
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: const [
+              BoxShadow(
+                  color: Colors.black26, blurRadius: 8, offset: Offset(0, 2)),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: const [
+              SizedBox(
+                width: 12,
+                height: 12,
+                child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white)),
+              ),
+              SizedBox(width: 8),
+              Text(
+                'ĐANG KHÓA VỊ TRÍ GPS...',
+                style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.8),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return null;
   }
 
   @override
@@ -1317,6 +1617,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       statusChipIcon = Icons.eco_rounded;
       statusChipColor = AppColors.emeraldPulse;
     }
+    final profileStatusText = _myProfile.cleanStatusText;
+    final hasSubRow = statusChipText != null ||
+        (profileStatusText != null && profileStatusText.isNotEmpty);
+    final activeTopBanner = _buildActiveTopBanner();
 
     return Scaffold(
       backgroundColor:
@@ -1355,7 +1659,11 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                 _scratchLayerReady = false;
                 unawaited(_hideIosMapOrnaments());
                 final position = _myCurrentPosition;
-                if (position != null) _applyUserPosition(position, center: true);
+                if (position != null) {
+                  _applyUserPosition(position, center: true);
+                } else {
+                  _maybeFocusFriendFallback();
+                }
                 if (_scratchModeActive) {
                   unawaited(_syncScratchFogLayer());
                 }
@@ -1399,52 +1707,6 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
             controller: _hudShakeController,
             child: Stack(
               children: [
-                // Locating Banner
-                if (_isLocating)
-                  Positioned(
-                    top: safeAreaTop + 68,
-                    left: 20,
-                    right: 20,
-                    child: Center(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: 0.85),
-                          borderRadius: BorderRadius.circular(20),
-                          boxShadow: const [
-                            BoxShadow(
-                                color: Colors.black26,
-                                blurRadius: 8,
-                                offset: Offset(0, 2)),
-                          ],
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: const [
-                            SizedBox(
-                              width: 12,
-                              height: 12,
-                              child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                      Colors.white)),
-                            ),
-                            SizedBox(width: 8),
-                            Text(
-                              'ĐANG KHÓA VỊ TRÍ GPS...',
-                              style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.8),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-
                 // Top Bar
                 Positioned(
                   top: 0,
@@ -1462,6 +1724,9 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                         statusChipText: statusChipText,
                         statusChipIcon: statusChipIcon,
                         statusChipColor: statusChipColor,
+                        profileStatusText: profileStatusText,
+                        onBrandTap: _recenterOnUser,
+                        onStatusTap: _openSettings,
                         unreadNotifications: unread,
                         onNotifications: _openNotifications,
                         onProfile: _openSettings,
@@ -1470,74 +1735,12 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                   ),
                 ),
 
-                if (_updateSnapshot != null &&
-                    _updateSnapshot!.hasAnyUpdate &&
-                    !_updateBannerDismissed)
+                if (activeTopBanner != null)
                   Positioned(
-                    top: safeAreaTop + 72,
+                    top: safeAreaTop + (hasSubRow ? 102 : 70),
                     left: 16,
                     right: 16,
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 520),
-                        child: UpdateBanner(
-                          snapshot: _updateSnapshot!,
-                          onApplyOta: _applyOtaUpdate,
-                          onOpenBinary: _updateService.openUpdate,
-                          onDismiss: () =>
-                              setState(() => _updateBannerDismissed = true),
-                        ),
-                      ),
-                    ),
-                  ),
-
-                if (_activeHangout != null && !_scratchModeActive)
-                  Positioned(
-                    top: safeAreaTop + 68,
-                    left: 16,
-                    right: 16,
-                    child: Center(
-                      child: SpringPressButton(
-                        onTap: _openPlaceCheckin,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 8),
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xE60284C7), Color(0xE62563EB)],
-                            ),
-                            borderRadius: BorderRadius.circular(22),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x380284C7),
-                                blurRadius: 16,
-                                offset: Offset(0, 6),
-                              ),
-                            ],
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.place_rounded,
-                                  color: Colors.white, size: 16),
-                              const SizedBox(width: 7),
-                              Flexible(
-                                child: Text(
-                                  'Đang gần ${_activeHangout!.friendName} • Gắn địa điểm',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
+                    child: activeTopBanner,
                   ),
 
                 // Right Vertical Tool Rail + Compass Reset

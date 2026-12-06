@@ -1,8 +1,13 @@
 package com.jiro.map.client
 
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Process
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
@@ -27,9 +32,49 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(launchApkInstaller(path))
                     }
+                    "restartApp" -> {
+                        result.success(scheduleCleanRestart())
+                    }
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun scheduleCleanRestart(): Boolean {
+        val launchIntent = packageManager
+            .getLaunchIntentForPackage(packageName)
+            ?.apply {
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP
+                )
+            } ?: return false
+
+        val pendingIntent = PendingIntent.getActivity(
+            applicationContext,
+            9101,
+            launchIntent,
+            PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val alarmManager =
+            applicationContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+        if (alarmManager != null) {
+            alarmManager.set(
+                AlarmManager.ELAPSED_REALTIME,
+                SystemClock.elapsedRealtime() + 260L,
+                pendingIntent
+            )
+        } else {
+            applicationContext.startActivity(launchIntent)
+        }
+
+        window.decorView.postDelayed({
+            finishAffinity()
+            Process.killProcess(Process.myPid())
+        }, 80L)
+        return true
     }
 
     private fun launchApkInstaller(apkPath: String): Boolean {

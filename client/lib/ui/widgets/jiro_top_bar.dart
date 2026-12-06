@@ -14,6 +14,9 @@ class JiroTopBar extends StatelessWidget {
   final String? statusChipText;
   final IconData? statusChipIcon;
   final Color? statusChipColor;
+  final String? profileStatusText;
+  final VoidCallback? onBrandTap;
+  final VoidCallback? onStatusTap;
   final VoidCallback onNotifications;
   final VoidCallback onProfile;
 
@@ -27,6 +30,9 @@ class JiroTopBar extends StatelessWidget {
     this.statusChipText,
     this.statusChipIcon,
     this.statusChipColor,
+    this.profileStatusText,
+    this.onBrandTap,
+    this.onStatusTap,
     required this.onNotifications,
     required this.onProfile,
   });
@@ -46,7 +52,13 @@ class JiroTopBar extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                _BrandPill(darkMode: darkMode),
+                onBrandTap != null
+                    ? SpringPressButton(
+                        pressedScale: 0.94,
+                        onTap: onBrandTap,
+                        child: _BrandPill(darkMode: darkMode),
+                      )
+                    : _BrandPill(darkMode: darkMode),
                 const Spacer(),
                 Stack(
                   clipBehavior: Clip.none,
@@ -104,12 +116,17 @@ class JiroTopBar extends StatelessWidget {
                           size: 48,
                           fontSize: 15,
                           border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.85),
-                            width: 1.6,
+                            color: isOnline
+                                ? AppColors.emeraldPulse.withValues(alpha: 0.9)
+                                : Colors.white.withValues(alpha: 0.85),
+                            width: isOnline ? 2.0 : 1.6,
                           ),
                           boxShadow: [
                             BoxShadow(
-                              color: gradColors.first.withValues(alpha: 0.32),
+                              color: (isOnline
+                                      ? AppColors.emeraldPulse
+                                      : gradColors.first)
+                                  .withValues(alpha: 0.30),
                               blurRadius: 14,
                               offset: const Offset(0, 6),
                             ),
@@ -136,35 +153,76 @@ class JiroTopBar extends StatelessWidget {
                 ),
               ],
             ),
-            if (statusChipText != null && statusChipText!.isNotEmpty) ...[
+            if ((statusChipText != null && statusChipText!.isNotEmpty) ||
+                (profileStatusText != null && profileStatusText!.isNotEmpty)) ...[
               const SizedBox(height: 8),
-              GlassSurface(
-                borderRadius: BorderRadius.circular(14),
-                blurSigma: 10,
-                darkMode: darkMode,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      statusChipIcon ?? Icons.bolt_rounded,
-                      size: 13,
-                      color: statusChipColor ?? AppColors.accentBlue,
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      statusChipText!,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color: darkMode
-                            ? AppTokens.textWhite
-                            : AppTokens.textPrimary,
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  if (profileStatusText != null &&
+                      profileStatusText!.isNotEmpty)
+                    GestureDetector(
+                      onTap: onStatusTap,
+                      child: GlassSurface(
+                        borderRadius: BorderRadius.circular(14),
+                        blurSigma: 10,
+                        darkMode: darkMode,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 5),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.bolt_rounded,
+                              size: 13,
+                              color: AppColors.skyGlow,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              profileStatusText!,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: darkMode
+                                    ? AppTokens.textWhite
+                                    : AppTokens.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ],
-                ),
+                  if (statusChipText != null && statusChipText!.isNotEmpty)
+                    GlassSurface(
+                      borderRadius: BorderRadius.circular(14),
+                      blurSigma: 10,
+                      darkMode: darkMode,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 5),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            statusChipIcon ?? Icons.bolt_rounded,
+                            size: 13,
+                            color: statusChipColor ?? AppColors.accentBlue,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            statusChipText!,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: darkMode
+                                  ? AppTokens.textWhite
+                                  : AppTokens.textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
               ),
             ],
           ],

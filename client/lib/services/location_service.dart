@@ -9,6 +9,48 @@ import '../core/constants/app_constants.dart';
 import '../core/utils/formatters.dart';
 import '../models/telemetry_data.dart';
 
+enum LocationIssueKind {
+  ready,
+  permissionDenied,
+  permissionDeniedForever,
+  serviceDisabled,
+  reducedAccuracy,
+}
+
+class LocationReadiness {
+  final LocationPermission permission;
+  final bool serviceEnabled;
+  final bool preciseAccuracy;
+
+  const LocationReadiness({
+    required this.permission,
+    required this.serviceEnabled,
+    required this.preciseAccuracy,
+  });
+
+  bool get isGranted =>
+      permission == LocationPermission.whileInUse ||
+      permission == LocationPermission.always;
+
+  bool get canTrack => isGranted && serviceEnabled;
+
+  LocationIssueKind get issue {
+    if (permission == LocationPermission.deniedForever) {
+      return LocationIssueKind.permissionDeniedForever;
+    }
+    if (!isGranted) {
+      return LocationIssueKind.permissionDenied;
+    }
+    if (!serviceEnabled) {
+      return LocationIssueKind.serviceDisabled;
+    }
+    if (!preciseAccuracy) {
+      return LocationIssueKind.reducedAccuracy;
+    }
+    return LocationIssueKind.ready;
+  }
+}
+
 class LocationService {
   static const Duration stationaryEcoThreshold = Duration(minutes: 8);
   static const double stationaryRadiusMeters = 25.0;
@@ -40,6 +82,38 @@ class LocationService {
   Future<bool> openPermissionSettings() => Geolocator.openAppSettings();
 
   Future<bool> openLocationSettings() => Geolocator.openLocationSettings();
+
+  Future<bool> hasPreciseAccuracy() async {
+    if (kIsWeb) return true;
+    try {
+      final accuracy = await Geolocator.getLocationAccuracy();
+      return accuracy == LocationAccuracyStatus.precise;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  Future<LocationReadiness> inspectReadiness() async {
+    final permission = await permissionStatus();
+    final enabled = await serviceEnabled();
+    final isGranted = permission == LocationPermission.whileInUse ||
+        permission == LocationPermission.always;
+    final precise = isGranted ? await hasPreciseAccuracy() : true;
+    return LocationReadiness(
+      permission: permission,
+      serviceEnabled: enabled,
+      preciseAccuracy: precise,
+    );
+  }
+
+  Stream<ServiceStatus> serviceStatusStream() {
+    if (kIsWeb) return const Stream<ServiceStatus>.empty();
+    try {
+      return Geolocator.getServiceStatusStream();
+    } catch (_) {
+      return const Stream<ServiceStatus>.empty();
+    }
+  }
 
   Future<bool> hasPermission() async {
     try {

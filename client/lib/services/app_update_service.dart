@@ -7,6 +7,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shorebird_code_push/shorebird_code_push.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/app_update_info.dart';
+import 'local_notification_service.dart';
 
 class AppUpdateService {
   static const repository = 'hnam1204/JiroMap';
@@ -16,9 +17,16 @@ class AppUpdateService {
   );
 
   final ShorebirdUpdater _updater;
+  final Future<bool> Function()? _restartAppHandler;
+  final Future<void> Function()? _notifyUpdateReadyHandler;
 
-  AppUpdateService({ShorebirdUpdater? updater})
-      : _updater = updater ?? ShorebirdUpdater();
+  AppUpdateService({
+    ShorebirdUpdater? updater,
+    Future<bool> Function()? restartAppHandler,
+    Future<void> Function()? notifyUpdateReadyHandler,
+  })  : _updater = updater ?? ShorebirdUpdater(),
+        _restartAppHandler = restartAppHandler,
+        _notifyUpdateReadyHandler = notifyUpdateReadyHandler;
 
   bool get isOtaSupported => _updater.isAvailable;
 
@@ -67,12 +75,41 @@ class AppUpdateService {
     );
   }
 
-  Future<UpdateStatus> applyOtaPatch() async {
+  Future<bool> restartApp() async {
+    if (_restartAppHandler != null) {
+      return _restartAppHandler();
+    }
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return false;
+    }
+    try {
+      final ok = await _apkChannel.invokeMethod<bool>('restartApp');
+      return ok == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<UpdateStatus> applyOtaPatch({bool autoRestart = true}) async {
     if (!_updater.isAvailable) {
       return UpdateStatus.unavailable;
     }
     await _updater.update();
-    return _updater.checkForUpdate();
+    final nextStatus = await _updater.checkForUpdate();
+    if (nextStatus == UpdateStatus.restartRequired) {
+      try {
+        if (_notifyUpdateReadyHandler != null) {
+          await _notifyUpdateReadyHandler();
+        } else {
+          await LocalNotificationService.instance.showUpdateReadyNotification();
+        }
+      } catch (_) {}
+
+      if (autoRestart) {
+        await restartApp();
+      }
+    }
+    return nextStatus;
   }
 
   Future<AppUpdateInfo?> checkForUpdate({String? installedVersion}) async {
