@@ -225,4 +225,17 @@ void main() {
     }
     expect(finished, isTrue);
   });
+
+  test('LocationService builds valid RFC-7946 self puck GeoJSON', () {
+    final geo = LocationService.buildSelfPuckGeoJson(
+      lat: 10.8872,
+      lng: 106.4716,
+    );
+    expect(geo['type'], 'FeatureCollection');
+    final features = geo['features'] as List;
+    expect(features, hasLength(1));
+    final geometry = (features.first as Map)['geometry'] as Map;
+    expect(geometry['type'], 'Point');
+    expect(geometry['coordinates'], [106.4716, 10.8872]);
+  });
 }

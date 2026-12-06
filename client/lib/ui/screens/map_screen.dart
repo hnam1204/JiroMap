@@ -51,6 +51,9 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   static const _ornamentsChannel = MethodChannel('jiromap/map_ornaments');
   static const _headingSourceId = 'jiromap-heading-cone-src';
   static const _headingLayerId = 'jiromap-heading-cone-layer';
+  static const _selfPuckSourceId = 'jiromap-self-puck-src';
+  static const _selfHaloLayerId = 'jiromap-self-halo-layer';
+  static const _selfCoreLayerId = 'jiromap-self-core-layer';
   static const _scratchSourceId = 'jiromap-scratch-fog-src';
   static const _scratchLayerId = 'jiromap-scratch-fog-layer';
 
@@ -80,6 +83,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   bool _hasCenteredOnUser = false;
   bool _styleLoaded = false;
   bool _headingLayerReady = false;
+  bool _selfPuckLayerReady = false;
   bool _scratchLayerReady = false;
   bool _scratchModeActive = false;
   LatLng? _userInitialLatLng;
@@ -89,6 +93,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   HangoutSession? _activeHangout;
 
   Position? _myCurrentPosition;
+  Timer? _locatingTimeoutTimer;
   UserProfile _myProfile = const UserProfile();
   String? _myInviteCode;
   final Map<String, UserProfile> _friendProfiles = {};
@@ -155,6 +160,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _locatingTimeoutTimer?.cancel();
     _linkSubscription?.cancel();
     _shakeBumpService.dispose();
     _locationService.stopTracking();
@@ -173,6 +179,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     _isInBackground = state != AppLifecycleState.resumed;
     if (state == AppLifecycleState.resumed) {
       unawaited(_refreshBatteryLevel());
+      unawaited(_resumeLocationTrackingIfPermitted());
       if (!_isConnected && _sessionToken != null) {
         _connectSocket();
       }
@@ -188,6 +195,33 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     _batteryLevel = await _locationService.readBatteryLevel();
   }
 
+  void _armLocatingTimeout() {
+    _locatingTimeoutTimer?.cancel();
+    _locatingTimeoutTimer = Timer(const Duration(seconds: 10), () {
+      if (!mounted) return;
+      if (_isLocating) setState(() => _isLocating = false);
+    });
+  }
+
+  Future<void> _resumeLocationTrackingIfPermitted() async {
+    final permission = await _locationService.permissionStatus();
+    final granted = permission == LocationPermission.whileInUse ||
+        permission == LocationPermission.always;
+    if (!granted) return;
+
+    final nextBackground = permission == LocationPermission.always;
+    final svcEnabled = await _locationService.serviceEnabled();
+    if (!svcEnabled) return;
+
+    if (!_locationService.isTracking || nextBackground != _backgroundEnabled) {
+      _backgroundEnabled = nextBackground;
+      _startTrackingStream();
+    }
+    if (_myCurrentPosition == null) {
+      unawaited(_resolveInitialLocation());
+    }
+  }
+
   Future<void> _bootstrapLocationAndApp() async {
     final permission = await _locationService.permissionStatus();
     _backgroundEnabled = permission == LocationPermission.always;
@@ -198,11 +232,11 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       return;
     }
 
+    _armLocatingTimeout();
     // Start the stream immediately; the first fix can arrive after the map is
     // already interactive on devices with a cold GPS/network state.
     _startTrackingStream();
     unawaited(_resolveInitialLocation());
-    if (mounted) setState(() => _isLocating = false);
   }
 
   void _listenForInviteLinks() {
@@ -383,15 +417,42 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _resolveInitialLocation() async {
-    final pos = await _locationService.getCurrentLocation();
-    if (!mounted || pos == null) return;
+    final cached = await _locationService.getLastKnownFix();
+    if (mounted && cached != null && _myCurrentPosition == null) {
+      _myCurrentPosition = cached;
+      _userInitialLatLng ??= LatLng(cached.latitude, cached.longitude);
+      _applyUserPosition(cached, center: true);
+    }
 
+    final pos = await _locationService.getCurrentLocation();
+    if (!mounted) return;
+    if (pos == null) {
+      _locatingTimeoutTimer?.cancel();
+      if (_isLocating) setState(() => _isLocating = false);
+      return;
+    }
+
+    final movedFar = cached != null &&
+        Geolocator.distanceBetween(
+              cached.latitude,
+              cached.longitude,
+              pos.latitude,
+              pos.longitude,
+            ) >
+            35;
     _myCurrentPosition = pos;
     _userInitialLatLng ??= LatLng(pos.latitude, pos.longitude);
+    if (movedFar) _hasCenteredOnUser = false;
     _applyUserPosition(pos, center: true);
   }
 
   void _applyUserPosition(Position pos, {required bool center}) {
+    if (!pos.latitude.isFinite || !pos.longitude.isFinite) return;
+    _locatingTimeoutTimer?.cancel();
+    if (_isLocating && mounted) {
+      setState(() => _isLocating = false);
+    }
+
     final unlocked = _scratchService.recordLocation(pos.latitude, pos.longitude);
     _evaluateHangout();
 
@@ -399,20 +460,24 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     if (controller == null || !_styleLoaded) return;
 
     final target = LatLng(pos.latitude, pos.longitude);
-    // Feed the app-owned GPS fix into MapLibre's supported location component.
-    // This renders the native/web puck and accuracy radar consistently instead
-    // of relying on custom circle annotations that are fragile on web.
+    final safeAccuracy =
+        (pos.accuracy.isFinite && pos.accuracy > 0) ? pos.accuracy : 12.0;
+    // Keep MapLibre's location component fed with valid non-negative accuracy,
+    // and mirror it onto a GeoJSON self-puck layer so the user marker never disappears.
     unawaited(_pushManualLocation(
         controller,
         ManualLocationUpdate(
           target: target,
-          horizontalAccuracy: pos.accuracy > 0 ? pos.accuracy : null,
+          horizontalAccuracy: safeAccuracy,
           altitude: pos.altitude,
-          bearing: pos.heading >= 0 && pos.heading <= 360 ? pos.heading : null,
-          speed: pos.speed >= 0 ? pos.speed : null,
+          bearing: pos.heading.isFinite && pos.heading >= 0 && pos.heading <= 360
+              ? pos.heading
+              : null,
+          speed: pos.speed.isFinite && pos.speed >= 0 ? pos.speed : null,
           timestamp: pos.timestamp,
         )));
     unawaited(_syncHeadingConeLayer(pos));
+    unawaited(_syncSelfPuckLayer(pos));
     if (unlocked && _scratchModeActive) {
       unawaited(_syncScratchFogLayer());
     }
@@ -421,6 +486,47 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       unawaited(controller.animateCamera(
           CameraUpdate.newLatLngZoom(target, AppConstants.defaultZoom)));
     }
+  }
+
+  Future<void> _syncSelfPuckLayer(Position pos) async {
+    final controller = _mapController;
+    if (controller == null || !_styleLoaded) return;
+    final geo = LocationService.buildSelfPuckGeoJson(
+      lat: pos.latitude,
+      lng: pos.longitude,
+    );
+    try {
+      if (!_selfPuckLayerReady) {
+        await controller.addGeoJsonSource(_selfPuckSourceId, geo);
+        await controller.addCircleLayer(
+          _selfPuckSourceId,
+          _selfHaloLayerId,
+          const CircleLayerProperties(
+            circleColor: '#38BDF8',
+            circleRadius: 21.0,
+            circleOpacity: 0.22,
+            circleStrokeColor: '#38BDF8',
+            circleStrokeWidth: 1.4,
+            circleStrokeOpacity: 0.48,
+            circlePitchAlignment: 'map',
+          ),
+        );
+        await controller.addCircleLayer(
+          _selfPuckSourceId,
+          _selfCoreLayerId,
+          const CircleLayerProperties(
+            circleColor: '#2563EB',
+            circleRadius: 8.0,
+            circleStrokeColor: '#FFFFFF',
+            circleStrokeWidth: 3.0,
+            circlePitchAlignment: 'map',
+          ),
+        );
+        _selfPuckLayerReady = true;
+      } else {
+        await controller.setGeoJsonSource(_selfPuckSourceId, geo);
+      }
+    } catch (_) {}
   }
 
   void _evaluateHangout() {
@@ -849,26 +955,114 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     );
   }
 
-  void _recenterOnUser() async {
-    if (_myCurrentPosition != null && _mapController != null) {
-      final target =
-          LatLng(_myCurrentPosition!.latitude, _myCurrentPosition!.longitude);
-      _mapController!.animateCamera(
-          CameraUpdate.newLatLngZoom(target, AppConstants.defaultZoom));
-      ToastService.show(context,
-          message: 'Đã định vị vị trí của bạn',
-          icon: Icons.my_location_outlined);
-    } else {
-      final pos = await _locationService.getCurrentLocation();
-      if (pos != null && _mapController != null) {
-        _myCurrentPosition = pos;
-        _applyUserPosition(pos, center: true);
-        if (mounted) {
-          ToastService.show(context,
-              message: 'Đã khóa vị trí thực tế',
-              icon: Icons.gps_fixed_outlined);
-        }
+  Future<void> _recenterOnUser() async {
+    unawaited(HapticMotionService.instance.selection());
+
+    var permission = await _locationService.permissionStatus();
+    if (permission == LocationPermission.denied) {
+      await _locationService.requestPermissionOnce();
+      permission = await _locationService.permissionStatus();
+    }
+    if (permission == LocationPermission.deniedForever) {
+      if (!mounted) return;
+      ToastService.show(
+        context,
+        message: 'Hãy bật quyền Vị trí trong Cài đặt để định vị',
+        icon: Icons.gps_fixed_outlined,
+      );
+      unawaited(_locationService.openPermissionSettings());
+      return;
+    }
+
+    final granted = permission == LocationPermission.whileInUse ||
+        permission == LocationPermission.always;
+    if (!granted) {
+      if (mounted) {
+        ToastService.show(
+          context,
+          message: 'Cần cấp quyền Vị trí để khóa tọa độ của bạn',
+          icon: Icons.gps_fixed_outlined,
+        );
       }
+      return;
+    }
+
+    final svcEnabled = await _locationService.serviceEnabled();
+    if (!svcEnabled) {
+      if (!mounted) return;
+      ToastService.show(
+        context,
+        message: 'Hãy bật Dịch vụ định vị (GPS) trên thiết bị',
+        icon: Icons.gps_fixed_outlined,
+      );
+      unawaited(_locationService.openLocationSettings());
+      return;
+    }
+
+    final nextBackground = permission == LocationPermission.always;
+    if (!_locationService.isTracking || nextBackground != _backgroundEnabled) {
+      _backgroundEnabled = nextBackground;
+      _startTrackingStream();
+    }
+
+    if (_myCurrentPosition != null && _mapController != null) {
+      final pos = _myCurrentPosition!;
+      final target = LatLng(pos.latitude, pos.longitude);
+      _applyUserPosition(pos, center: false);
+      unawaited(_mapController!.animateCamera(
+          CameraUpdate.newLatLngZoom(target, AppConstants.defaultZoom)));
+      if (mounted) {
+        ToastService.show(context,
+            message: 'Đã định vị vị trí của bạn',
+            icon: Icons.my_location_outlined);
+      }
+      final age = DateTime.now().difference(pos.timestamp).abs();
+      if (age > const Duration(seconds: 15)) {
+        unawaited(() async {
+          final fresh = await _locationService.getCurrentLocation();
+          if (!mounted || fresh == null) return;
+          _myCurrentPosition = fresh;
+          _applyUserPosition(fresh, center: false);
+          final moved = Geolocator.distanceBetween(
+            pos.latitude,
+            pos.longitude,
+            fresh.latitude,
+            fresh.longitude,
+          );
+          if (moved > 15 && _mapController != null) {
+            unawaited(_mapController!.animateCamera(CameraUpdate.newLatLngZoom(
+              LatLng(fresh.latitude, fresh.longitude),
+              AppConstants.defaultZoom,
+            )));
+          }
+        }());
+      }
+      return;
+    }
+
+    if (mounted) {
+      setState(() => _isLocating = true);
+      _armLocatingTimeout();
+    }
+    final pos = await _locationService.getCurrentLocation();
+    _locatingTimeoutTimer?.cancel();
+    if (!mounted) return;
+    setState(() => _isLocating = false);
+
+    if (pos != null && _mapController != null) {
+      _myCurrentPosition = pos;
+      _userInitialLatLng ??= LatLng(pos.latitude, pos.longitude);
+      _hasCenteredOnUser = false;
+      _applyUserPosition(pos, center: true);
+      ToastService.show(context,
+          message: 'Đã khóa vị trí thực tế',
+          icon: Icons.gps_fixed_outlined);
+    } else {
+      ToastService.show(
+        context,
+        message: 'Chưa bắt được tín hiệu GPS, hãy thử lại ở nơi thoáng hơn',
+        icon: Icons.gps_fixed_outlined,
+      );
     }
   }
 
@@ -1055,6 +1249,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       _isHybridMap = nextHybrid;
       _styleLoaded = false;
       _headingLayerReady = false;
+      _selfPuckLayerReady = false;
       _scratchLayerReady = false;
     });
     _markerService.reset();
@@ -1156,6 +1351,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
               onStyleLoadedCallback: () {
                 _styleLoaded = true;
                 _headingLayerReady = false;
+                _selfPuckLayerReady = false;
                 _scratchLayerReady = false;
                 unawaited(_hideIosMapOrnaments());
                 final position = _myCurrentPosition;

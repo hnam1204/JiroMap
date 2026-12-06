@@ -127,26 +127,94 @@ class LocationService {
     }
   }
 
-  Future<Position?> getCurrentLocation() async {
+  Future<Position?> getLastKnownFix({
+    Duration maxAge = const Duration(minutes: 20),
+  }) async {
+    if (kIsWeb) return null;
     try {
       final last = await Geolocator.getLastKnownPosition();
-      if (last != null &&
-          DateTime.now().difference(last.timestamp).abs() <=
-              const Duration(minutes: 2)) {
+      if (last == null ||
+          !last.latitude.isFinite ||
+          !last.longitude.isFinite) {
+        return null;
+      }
+      if (DateTime.now().difference(last.timestamp).abs() <= maxAge) {
         return last;
       }
+    } catch (_) {}
+    return null;
+  }
 
-      final pos = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
+  LocationSettings _buildOneShotSettings({
+    required LocationAccuracy accuracy,
+    required Duration timeLimit,
+  }) {
+    if (defaultTargetPlatform == TargetPlatform.iOS ||
+        defaultTargetPlatform == TargetPlatform.macOS) {
+      return AppleSettings(
+        accuracy: accuracy,
+        activityType: ActivityType.other,
+        pauseLocationUpdatesAutomatically: false,
+        timeLimit: timeLimit,
+      );
+    }
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      return AndroidSettings(
+        accuracy: accuracy,
+        timeLimit: timeLimit,
+      );
+    }
+    return LocationSettings(
+      accuracy: accuracy,
+      timeLimit: timeLimit,
+    );
+  }
+
+  Future<Position?> getCurrentLocation() async {
+    Position? staleFallback;
+    if (!kIsWeb) {
+      try {
+        final last = await Geolocator.getLastKnownPosition();
+        if (last != null &&
+            last.latitude.isFinite &&
+            last.longitude.isFinite) {
+          final age = DateTime.now().difference(last.timestamp).abs();
+          if (age <= const Duration(minutes: 2)) {
+            return last;
+          }
+          if (age <= const Duration(minutes: 20)) {
+            staleFallback = last;
+          }
+        }
+      } catch (_) {}
+    }
+
+    try {
+      return await Geolocator.getCurrentPosition(
+        locationSettings: _buildOneShotSettings(
           accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 3),
+          timeLimit: const Duration(seconds: 9),
         ),
       );
-      return pos;
     } catch (_) {}
 
-    // IP geolocation is only an approximate web/desktop fallback, never mobile GPS.
-    if (!kIsWeb) return null;
+    try {
+      return await Geolocator.getCurrentPosition(
+        locationSettings: _buildOneShotSettings(
+          accuracy: LocationAccuracy.medium,
+          timeLimit: const Duration(seconds: 6),
+        ),
+      );
+    } catch (_) {}
+
+    if (!kIsWeb) {
+      try {
+        return await Geolocator.getPositionStream(
+          locationSettings: _buildLocationSettings(backgroundEnabled: false),
+        ).first.timeout(const Duration(seconds: 5));
+      } catch (_) {}
+      return staleFallback;
+    }
     return await getIpLocation();
   }
 
@@ -198,7 +266,7 @@ class LocationService {
   }
 
   LocationSettings _buildLocationSettings({required bool backgroundEnabled}) {
-    final filter = backgroundEnabled ? 10 : AppConstants.gpsDistanceFilterMeters;
+    final filter = backgroundEnabled ? 8 : 3;
     if (kIsWeb) {
       return LocationSettings(
         accuracy: LocationAccuracy.high,
@@ -209,7 +277,7 @@ class LocationService {
       return AndroidSettings(
         accuracy: LocationAccuracy.high,
         distanceFilter: filter,
-        intervalDuration: Duration(seconds: backgroundEnabled ? 8 : 3),
+        intervalDuration: Duration(seconds: backgroundEnabled ? 6 : 2),
         foregroundNotificationConfig: backgroundEnabled
             ? const ForegroundNotificationConfig(
                 notificationTitle: 'Jiro Map đang hoạt động nền',
@@ -223,10 +291,10 @@ class LocationService {
     if (defaultTargetPlatform == TargetPlatform.iOS ||
         defaultTargetPlatform == TargetPlatform.macOS) {
       return AppleSettings(
-        accuracy: LocationAccuracy.bestForNavigation,
-        activityType: ActivityType.otherNavigation,
+        accuracy: LocationAccuracy.best,
+        activityType: ActivityType.other,
         distanceFilter: filter,
-        pauseLocationUpdatesAutomatically: !backgroundEnabled,
+        pauseLocationUpdatesAutomatically: false,
         showBackgroundLocationIndicator: backgroundEnabled,
         allowBackgroundLocationUpdates: backgroundEnabled,
       );
@@ -235,6 +303,25 @@ class LocationService {
       accuracy: LocationAccuracy.high,
       distanceFilter: filter,
     );
+  }
+
+  static Map<String, dynamic> buildSelfPuckGeoJson({
+    required double lat,
+    required double lng,
+  }) {
+    return {
+      'type': 'FeatureCollection',
+      'features': [
+        {
+          'type': 'Feature',
+          'geometry': {
+            'type': 'Point',
+            'coordinates': [lng, lat],
+          },
+          'properties': const {'role': 'self'},
+        },
+      ],
+    };
   }
 
   /// Adaptive Battery GPS evaluator: switches to eco cadence after 8m stationary
@@ -274,9 +361,12 @@ class LocationService {
     return ecoMode.value;
   }
 
+  bool get isTracking => _subscription != null;
+
   void startTracking({
     required Function(double speedKmh, Position pos) onUpdate,
     bool backgroundEnabled = false,
+    void Function(Object error)? onError,
   }) {
     _subscription?.cancel();
 
@@ -298,6 +388,7 @@ class LocationService {
       },
       onError: (Object error) {
         debugPrint('Jiro Map GPS stream error: $error');
+        onError?.call(error);
       },
     );
   }
