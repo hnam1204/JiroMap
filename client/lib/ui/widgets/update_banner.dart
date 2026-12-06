@@ -116,10 +116,10 @@ class _UpdateBannerState extends State<UpdateBanner>
         : isRestart
             ? 'Đã tải bản cập nhật! Mở lại app để áp dụng.'
             : isOta
-                ? 'Đã có bản cập nhật OTA mới'
-                : 'Có phiên bản mới: v${binary?.version ?? ""}';
+                ? 'Đã có bản cập nhật mới (OTA)'
+                : 'Có bản cập nhật mới: v${binary?.version ?? ""}';
 
-    final buttonLabel = isOta ? 'Cập nhật' : 'Tải về';
+    const buttonLabel = 'Cập nhật';
 
     return FadeTransition(
       opacity: _fadeAnimation,
@@ -175,8 +175,8 @@ class _UpdateBannerState extends State<UpdateBanner>
                 child: Text(
                   _isDownloading
                       ? (_binaryProgress != null && _binaryProgress! > 0
-                          ? 'Đang tải bản cập nhật ${(_binaryProgress! * 100).toInt()}%...'
-                          : 'Đang tải bản cập nhật trong app...')
+                          ? 'Đang cập nhật ${(_binaryProgress! * 100).toInt()}%...'
+                          : 'Đang cập nhật trong app...')
                       : title,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,

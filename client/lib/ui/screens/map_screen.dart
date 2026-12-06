@@ -98,6 +98,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   String? _pendingInviteCode;
   StreamSubscription<Uri>? _linkSubscription;
   DateTime? _lastTelemetrySentAt;
+  DateTime? _lastUpdateCheckAt;
   String? _sessionToken;
   AppUpdateSnapshot? _updateSnapshot;
   bool _updateBannerDismissed = false;
@@ -174,6 +175,11 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       unawaited(_refreshBatteryLevel());
       if (!_isConnected && _sessionToken != null) {
         _connectSocket();
+      }
+      final now = DateTime.now();
+      if (_lastUpdateCheckAt == null ||
+          now.difference(_lastUpdateCheckAt!) >= const Duration(seconds: 30)) {
+        unawaited(_checkForUpdates());
       }
     }
   }
@@ -331,6 +337,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _checkForUpdates() async {
+    _lastUpdateCheckAt = DateTime.now();
     try {
       final snapshot = await _updateService.checkAll();
       if (!mounted || !snapshot.hasAnyUpdate) return;
