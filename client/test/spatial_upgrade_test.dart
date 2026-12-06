@@ -10,6 +10,7 @@ import 'package:client/services/hangout_checkin_service.dart';
 import 'package:client/services/location_service.dart';
 import 'package:client/services/profile_service.dart';
 import 'package:client/services/shake_bump_service.dart';
+import 'package:client/ui/screens/startup_screen.dart';
 import 'package:client/ui/widgets/tactile_motion.dart';
 
 void main() {
@@ -176,5 +177,20 @@ void main() {
     expect(sug.displayLabel, 'Tuấn Linh');
     expect(sug.mutualCount, 3);
     expect(sug.statusText, 'Đang đi học');
+  });
+
+  testWidgets('StartupScreen renders Spatial Radar Wakeup splash cleanly',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const MaterialApp(home: StartupScreen()));
+
+    await tester.pump(const Duration(milliseconds: 850));
+    expect(find.text('JIRO MAP'), findsOneWidget);
+    expect(find.text('Đi cùng nhau, an tâm hơn.'), findsOneWidget);
+    expect(find.byType(CustomPaint), findsWidgets);
+
+    // Advance past minSplashMs (1550ms) so splash timers complete cleanly.
+    await tester.pump(const Duration(milliseconds: 1200));
+    await tester.pump(const Duration(milliseconds: 600));
   });
 }

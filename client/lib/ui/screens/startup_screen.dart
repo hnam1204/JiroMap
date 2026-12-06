@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../services/contacts_service.dart';
+import '../../services/haptic_motion_service.dart';
 import '../../services/location_service.dart';
 import '../../services/notification_permission_service.dart';
 import 'map_screen.dart';
@@ -28,6 +31,7 @@ class _StartupScreenState extends State<StartupScreen> {
   }
 
   Future<void> _loadStartupState() async {
+    final stopwatch = Stopwatch()..start();
     final preferences = await SharedPreferences.getInstance();
     final asked = preferences.getBool(_permissionAskedKey) ?? false;
     final permission = await LocationService().permissionStatus();
@@ -35,8 +39,11 @@ class _StartupScreenState extends State<StartupScreen> {
     final locationGranted = permission == LocationPermission.whileInUse ||
         permission == LocationPermission.always;
 
-    if (!mounted) return;
-    await Future<void>.delayed(const Duration(milliseconds: 700));
+    final elapsedMs = stopwatch.elapsedMilliseconds;
+    const minSplashMs = 1550;
+    if (elapsedMs < minSplashMs) {
+      await Future<void>.delayed(Duration(milliseconds: minSplashMs - elapsedMs));
+    }
     if (!mounted) return;
 
     if (asked || (locationGranted && locationEnabled)) {
@@ -52,7 +59,7 @@ class _StartupScreenState extends State<StartupScreen> {
   void _openMap() {
     Navigator.of(context).pushReplacement(
       PageRouteBuilder<void>(
-        transitionDuration: const Duration(milliseconds: 600),
+        transitionDuration: const Duration(milliseconds: 680),
         pageBuilder: (_, animation, secondaryAnimation) => const MapScreen(),
         transitionsBuilder: (_, animation, secondaryAnimation, child) {
           final curve =
@@ -60,7 +67,7 @@ class _StartupScreenState extends State<StartupScreen> {
           return FadeTransition(
             opacity: curve,
             child: ScaleTransition(
-              scale: Tween<double>(begin: 0.94, end: 1.0).animate(curve),
+              scale: Tween<double>(begin: 1.07, end: 1.0).animate(curve),
               child: child,
             ),
           );
@@ -88,119 +95,400 @@ class _BrandSplash extends StatefulWidget {
 }
 
 class _BrandSplashState extends State<_BrandSplash>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<double> _scaleAnimation;
-  late Animation<double> _pulseGlow;
+    with TickerProviderStateMixin {
+  late final AnimationController _introController;
+  late final AnimationController _ambientController;
+  bool _lockHapticFired = false;
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
+    _introController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1400),
-    )..repeat(reverse: true);
+      duration: const Duration(milliseconds: 1450),
+    )..addListener(_onIntroTick);
+    _ambientController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 3600),
+    )..repeat();
+    _introController.forward();
+  }
 
-    _scaleAnimation = Tween<double>(begin: 0.92, end: 1.05).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeInOutSine),
-    );
-    _pulseGlow = Tween<double>(begin: 0.3, end: 0.85).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeInOutSine),
-    );
+  void _onIntroTick() {
+    if (!_lockHapticFired && _introController.value >= 0.54) {
+      _lockHapticFired = true;
+      unawaited(HapticMotionService.instance.tapMedium());
+    }
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _introController.removeListener(_onIntroTick);
+    _introController.dispose();
+    _ambientController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Color(0xFF07152E), Color(0xFF0F2D57)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        body: DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: RadialGradient(
+              center: Alignment(0, -0.06),
+              radius: 1.15,
+              colors: [
+                Color(0xFF0E2954),
+                Color(0xFF071630),
+                Color(0xFF030A18),
+              ],
+            ),
           ),
-        ),
-        child: Stack(
-          children: [
-            const Positioned(top: -100, right: -70, child: _GlowOrb(size: 280)),
-            const Positioned(bottom: -150, left: -120, child: _GlowOrb(size: 340)),
-            SafeArea(
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    AnimatedBuilder(
-                      animation: _controller,
-                      builder: (context, child) {
-                        return Transform.scale(
-                          scale: _scaleAnimation.value,
-                          child: Container(
-                            padding: const EdgeInsets.all(20),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.08),
-                              shape: BoxShape.circle,
-                              boxShadow: [
-                                BoxShadow(
-                                  color: const Color(0xFF38BDF8).withValues(alpha: _pulseGlow.value * 0.4),
-                                  blurRadius: 35,
-                                  spreadRadius: 8,
+          child: AnimatedBuilder(
+            animation: Listenable.merge([_introController, _ambientController]),
+            builder: (context, _) {
+              final intro = _introController.value;
+              final ambient = _ambientController.value;
+
+              // Staged curves
+              final lockBurst =
+                  ((intro - 0.52) / 0.42).clamp(0.0, 1.0);
+              final logoScaleT =
+                  ((intro - 0.16) / 0.56).clamp(0.0, 1.0);
+              final logoScale = Curves.easeOutBack.transform(logoScaleT);
+              final logoOpacity = (intro / 0.25).clamp(0.0, 1.0);
+
+              final titleT = Curves.easeOutCubic
+                  .transform(((intro - 0.42) / 0.36).clamp(0.0, 1.0));
+              final subtitleT = Curves.easeOut
+                  .transform(((intro - 0.56) / 0.30).clamp(0.0, 1.0));
+              final pillT = Curves.easeOutCubic
+                  .transform(((intro - 0.66) / 0.28).clamp(0.0, 1.0));
+
+              final shimmerPhase = (ambient * 1.4) % 1.0;
+
+              return Stack(
+                children: [
+                  Positioned.fill(
+                    child: CustomPaint(
+                      painter: _SpatialRadarPainter(
+                        intro: intro,
+                        ambient: ambient,
+                        lockBurst: lockBurst,
+                      ),
+                    ),
+                  ),
+                  SafeArea(
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Opacity(
+                            opacity: logoOpacity,
+                            child: Transform.scale(
+                              scale: 0.52 + 0.48 * logoScale,
+                              child: Container(
+                                width: 124,
+                                height: 124,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: const Color(0xFF38BDF8)
+                                          .withValues(alpha: 0.42 + 0.18 * math.sin(ambient * math.pi * 2)),
+                                      blurRadius: 46,
+                                      spreadRadius: 6,
+                                    ),
+                                    BoxShadow(
+                                      color: const Color(0xFF2563EB)
+                                          .withValues(alpha: 0.35),
+                                      blurRadius: 72,
+                                      spreadRadius: 12,
+                                    ),
+                                  ],
                                 ),
-                              ],
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.25),
+                                child: const Center(
+                                  child: _BrandIcon(size: 112),
+                                ),
                               ),
                             ),
-                            child: const _BrandIcon(size: 110),
                           ),
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 26),
-                    const Text(
-                      'JIRO MAP',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 24,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 4.5,
+                          const SizedBox(height: 28),
+                          Transform.translate(
+                            offset: Offset(0, 18 * (1.0 - titleT)),
+                            child: Opacity(
+                              opacity: titleT,
+                              child: ShaderMask(
+                                blendMode: BlendMode.srcIn,
+                                shaderCallback: (bounds) {
+                                  final start = (shimmerPhase * 2.2) - 0.6;
+                                  return LinearGradient(
+                                    begin: Alignment(start - 0.4, -0.2),
+                                    end: Alignment(start + 0.4, 0.2),
+                                    colors: const [
+                                      Colors.white,
+                                      Color(0xFFBAE6FD),
+                                      Colors.white,
+                                    ],
+                                  ).createShader(bounds);
+                                },
+                                child: Text(
+                                  'JIRO MAP',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 27,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 8.5 - (3.5 * titleT),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Transform.translate(
+                            offset: Offset(0, 10 * (1.0 - subtitleT)),
+                            child: Opacity(
+                              opacity: subtitleT,
+                              child: Text(
+                                'Đi cùng nhau, an tâm hơn.',
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.78),
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w500,
+                                  letterSpacing: 0.3,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 30),
+                          Transform.translate(
+                            offset: Offset(0, 12 * (1.0 - pillT)),
+                            child: Opacity(
+                              opacity: pillT,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 14, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: const Color(0x660F172A),
+                                  borderRadius: BorderRadius.circular(22),
+                                  border: Border.all(
+                                    color: const Color(0x4038BDF8),
+                                    width: 1.0,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 8,
+                                      height: 8,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: lockBurst > 0.4
+                                            ? AppColors.emeraldPulse
+                                            : AppColors.skyGlow,
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: (lockBurst > 0.4
+                                                    ? AppColors.emeraldPulse
+                                                    : AppColors.skyGlow)
+                                                .withValues(alpha: 0.8),
+                                            blurRadius: 8,
+                                            spreadRadius: 1,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      lockBurst > 0.4
+                                          ? 'Tín hiệu đã sẵn sàng'
+                                          : 'Đang khóa trạm GPS...',
+                                      style: TextStyle(
+                                        color: Colors.white.withValues(alpha: 0.9),
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 0.4,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Đi cùng nhau, an tâm hơn.',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.75),
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const SizedBox(height: 32),
-                    SizedBox(
-                      width: 100,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: const LinearProgressIndicator(
-                          minHeight: 3.5,
-                          backgroundColor: Colors.white12,
-                          valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF38BDF8)),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
+                  ),
+                ],
+              );
+            },
+          ),
         ),
       ),
     );
   }
+}
+
+class _SpatialRadarPainter extends CustomPainter {
+  final double intro;
+  final double ambient;
+  final double lockBurst;
+
+  const _SpatialRadarPainter({
+    required this.intro,
+    required this.ambient,
+    required this.lockBurst,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2 - 42);
+    final maxR = math.max(size.width, size.height) * 0.65;
+
+    // 1. Subtle cartographic perspective rings + crosshairs
+    final ringFade = (intro / 0.4).clamp(0.0, 1.0);
+    final ringPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.9;
+    for (int i = 1; i <= 5; i++) {
+      final radius = (i * 58.0) * (0.85 + 0.15 * ringFade);
+      final alpha = (0.14 - i * 0.02).clamp(0.02, 0.14) * ringFade;
+      ringPaint.color = const Color(0xFF38BDF8).withValues(alpha: alpha);
+      canvas.drawCircle(center, radius, ringPaint);
+    }
+
+    final gridPaint = Paint()
+      ..color = const Color(0xFF38BDF8).withValues(alpha: 0.05 * ringFade)
+      ..strokeWidth = 0.8;
+    canvas.drawLine(
+        Offset(0, center.dy), Offset(size.width, center.dy), gridPaint);
+    canvas.drawLine(
+        Offset(center.dx, 0), Offset(center.dx, size.height), gridPaint);
+
+    // Subtle stylized street diagonals radiating outward
+    final roadPaint = Paint()
+      ..color = const Color(0xFF7DD3FC).withValues(alpha: 0.06 * ringFade)
+      ..strokeWidth = 1.2
+      ..style = PaintingStyle.stroke;
+    final roadPath = Path()
+      ..moveTo(center.dx - 220, center.dy - 140)
+      ..quadraticBezierTo(
+          center.dx - 40, center.dy - 60, center.dx + 240, center.dy - 210)
+      ..moveTo(center.dx - 210, center.dy + 220)
+      ..quadraticBezierTo(
+          center.dx + 30, center.dy + 90, center.dx + 220, center.dy + 130);
+    canvas.drawPath(roadPath, roadPaint);
+
+    // 2. Rotating radar sweep cone
+    final sweepAngle = (ambient * math.pi * 2) - math.pi / 2;
+    final sweepRect = Rect.fromCircle(center: center, radius: maxR * 0.65);
+    final sweepPaint = Paint()
+      ..shader = SweepGradient(
+        center: Alignment.center,
+        startAngle: 0.0,
+        endAngle: math.pi * 0.45,
+        transform: GradientRotation(sweepAngle),
+        colors: [
+          const Color(0x0038BDF8),
+          const Color(0xFF38BDF8).withValues(alpha: 0.16 * ringFade),
+        ],
+      ).createShader(sweepRect);
+    canvas.drawCircle(center, maxR * 0.65, sweepPaint);
+
+    // 3. Converging dual beacons ("Bạn & Tôi") orbiting & locking onto center
+    final convergeT = Curves.easeInOutCubic
+        .transform((intro / 0.56).clamp(0.0, 1.0));
+    final orbitRadius = (150.0 * (1.0 - convergeT)) + 68.0;
+    final baseTheta = (convergeT * math.pi * 1.4) + (ambient * math.pi * 2 * 0.35);
+
+    _drawBeaconWithTrail(
+      canvas,
+      center: center,
+      radius: orbitRadius,
+      angle: baseTheta,
+      color: const Color(0xFF38BDF8),
+      alpha: (0.95 - lockBurst * 0.15) * ringFade,
+    );
+    _drawBeaconWithTrail(
+      canvas,
+      center: center,
+      radius: orbitRadius,
+      angle: baseTheta + math.pi,
+      color: const Color(0xFF10B981),
+      alpha: (0.95 - lockBurst * 0.15) * ringFade,
+    );
+
+    // 4. Center shockwave burst on lock
+    if (lockBurst > 0 && lockBurst < 1.0) {
+      final eased = Curves.easeOutCubic.transform(lockBurst);
+      for (int i = 0; i < 2; i++) {
+        final phase = ((eased - i * 0.16) / 0.84).clamp(0.0, 1.0);
+        if (phase <= 0) continue;
+        final burstPaint = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = (4.5 - i * 1.5) * (1.0 - phase * 0.6)
+          ..color = const Color(0xFF38BDF8)
+              .withValues(alpha: (1.0 - phase) * (i == 0 ? 0.65 : 0.4));
+        canvas.drawCircle(center, 46.0 + maxR * 0.68 * phase, burstPaint);
+      }
+    }
+
+    // 5. Continuous subtle ambient sonar ring after lock
+    final sonarPhase = ambient;
+    final sonarPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6
+      ..color = const Color(0xFF38BDF8)
+          .withValues(alpha: (1.0 - sonarPhase) * 0.30 * ringFade);
+    canvas.drawCircle(center, 58.0 + 140.0 * sonarPhase, sonarPaint);
+  }
+
+  void _drawBeaconWithTrail(
+    Canvas canvas, {
+    required Offset center,
+    required double radius,
+    required double angle,
+    required Color color,
+    required double alpha,
+  }) {
+    if (alpha <= 0) return;
+    final trailPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 2.4
+      ..color = color.withValues(alpha: alpha * 0.38);
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: radius),
+      angle - 0.55,
+      0.55,
+      false,
+      trailPaint,
+    );
+
+    final pos = Offset(
+      center.dx + math.cos(angle) * radius,
+      center.dy + math.sin(angle) * radius,
+    );
+    final glowPaint = Paint()
+      ..color = color.withValues(alpha: alpha * 0.45)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
+    canvas.drawCircle(pos, 7.0, glowPaint);
+
+    final corePaint = Paint()..color = color.withValues(alpha: alpha);
+    canvas.drawCircle(pos, 4.2, corePaint);
+
+    final whiteCenter = Paint()..color = Colors.white.withValues(alpha: alpha);
+    canvas.drawCircle(pos, 1.8, whiteCenter);
+  }
+
+  @override
+  bool shouldRepaint(covariant _SpatialRadarPainter oldDelegate) =>
+      oldDelegate.intro != intro ||
+      oldDelegate.ambient != ambient ||
+      oldDelegate.lockBurst != lockBurst;
 }
 
 class _PermissionIntro extends StatefulWidget {
@@ -791,25 +1079,6 @@ class _PrivacyNote extends StatelessWidget {
       ),
     );
   }
-}
-
-class _GlowOrb extends StatelessWidget {
-  final double size;
-
-  const _GlowOrb({required this.size});
-
-  @override
-  Widget build(BuildContext context) => Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: const Color(0x2238BDF8),
-          boxShadow: const [
-            BoxShadow(color: Color(0x4438BDF8), blurRadius: 90, spreadRadius: 20),
-          ],
-        ),
-      );
 }
 
 class _BrandIcon extends StatelessWidget {
